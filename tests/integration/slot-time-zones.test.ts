@@ -26,6 +26,10 @@ const { clientBookAction, getClientSlotsAction, getBookingOptionsForServiceActio
 
 const AMS = "Europe/Amsterdam";
 // A clock fixed before every day used here, so "today" never gets in the way.
+// It is the clock for the whole file, not only for the getAvailableSlots calls
+// that take it as a parameter: the client actions below read the real one, so
+// on the real 27 Nov 2026 the Thursday they were asked about had passed and
+// offered nothing. Only Date is faked; Prisma's timers keep running.
 const NOW = new Date("2026-11-16T12:00:00Z");
 const THU = "2026-11-26";
 const WED = "2026-11-25";
@@ -54,6 +58,8 @@ describe("slots in the clinic's time zone", () => {
     (await getAvailableSlots(db, { staffProfileId, locationId, serviceDurationMinutes: duration, day, timeZone: AMS, now: NOW })).map((s) => s.toISOString());
 
   beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
     tenantId = (await rawDb.tenant.create({ data: { inAppBookings: true, slug, name: "Zone Clinic" } })).id;
     db = getTenantDb(tenantId);
     await rawDb.tenantBranding.create({ data: { tenantId, businessName: "Zone Clinic", currency: "EUR", timeZone: AMS } });
@@ -71,6 +77,7 @@ describe("slots in the clinic's time zone", () => {
 
   afterAll(async () => {
     await deleteTenantCompletely(tenantId);
+    vi.useRealTimers();
   });
 
   it("Thursday 09:00-11:00 in Amsterdam is 08:00-10:00 UTC, on Thursday", async () => {

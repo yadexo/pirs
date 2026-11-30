@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi, onTestFinished } from "vitest";
 import { rawDb } from "@/lib/db";
 import { deleteTenantCompletely } from "@/lib/tenant-deletion";
 import { ENROLLED } from "../helpers/enrolled";
@@ -280,6 +280,14 @@ describe("App Builder actions", () => {
     });
 
     it("saves an edit to an existing offer, including one that starts immediately", async () => {
+      // "Start immediately" means the real now, and the end below has to come
+      // after it: on a fixed clock, not the calendar, or this test stops
+      // passing at 18:00 on 30 Nov 2026. Only Date is faked.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-15T10:00:00Z"));
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       signIn("owner");
       // Exactly what the form posts when creating: "start immediately" ticked,
       // so there is no start date field at all.

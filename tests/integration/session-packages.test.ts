@@ -218,6 +218,10 @@ describe("session packages", () => {
   });
 
   describe("what the client sees", () => {
+    // A fixed clock, not the real one: "not expired yet" for an end date in
+    // 2027 would otherwise turn false on the day it passes.
+    const NOW = new Date("2026-10-13T12:00:00.000Z");
+
     it("counts the sessions and keeps the end date", async () => {
       await rawDb.customerPackage.deleteMany({ where: { customerProfileId: receiverId } });
       await rawDb.customerPackage.create({
@@ -231,7 +235,7 @@ describe("session packages", () => {
         } as never,
       });
 
-      const owned = await getOwnedPackages(db, receiverId);
+      const owned = await getOwnedPackages(db, receiverId, NOW);
       expect(owned).toHaveLength(1);
       expect(owned[0]!.sessionsLabel).toBe("3 of 5 sessions left");
       expect(owned[0]!.expiresAt).toBe("2027-10-02T00:00:00.000Z");
@@ -246,7 +250,7 @@ describe("session packages", () => {
       await rawDb.customerPackage.create({
         data: { tenantId, customerProfileId: receiverId, packageId, remainingUses: 2, totalUses: 5, expiresAt: new Date("2020-01-01T00:00:00.000Z") } as never,
       });
-      const owned = await getOwnedPackages(db, receiverId);
+      const owned = await getOwnedPackages(db, receiverId, NOW);
       expect(owned[0]!.expired).toBe(true);
       expect(owned[0]!.canGive).toBe(false);
     });
