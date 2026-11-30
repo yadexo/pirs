@@ -5,7 +5,7 @@ import { hashPassword } from "@/lib/password";
 import { slugify } from "@/lib/utils";
 import { RESERVED_SLUGS } from "@/lib/portal-hosts";
 import { issuePasswordToken, INVITE_TTL_MS } from "@/lib/password-tokens";
-import { appUrl } from "@/lib/app-url";
+import { clinicPortalUrl } from "@/lib/staff-urls";
 import { getEmailProvider } from "@/lib/providers/notifications";
 import { logEmailSend } from "@/lib/emails/send-log";
 import { senderFor } from "@/lib/emails/sender";
@@ -169,10 +169,11 @@ export async function createClinicWithOwner(input: NewClinic): Promise<CreatedCl
   // already set one on the form there is nothing to set, so the email points
   // at the sign-in page instead and no token is issued: an unused one would
   // be a second, quieter way into the account.
-  let loginUrl = `${appUrl()}/login`;
+  // On the clinic portal's own host, never APP_URL's (lib/staff-urls.ts).
+  let loginUrl = `${clinicPortalUrl()}/login`;
   if (!chosenHash) {
     const token = await issuePasswordToken(created.ownerId, INVITE_TTL_MS);
-    loginUrl = `${appUrl()}/set-password?token=${encodeURIComponent(token)}`;
+    loginUrl = `${clinicPortalUrl()}/set-password?token=${encodeURIComponent(token)}`;
   }
 
   const agency = await rawDb.agencySettings.findFirst({ select: { name: true, senderName: true, logoLightUrl: true, primaryColor: true } });

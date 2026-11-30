@@ -28,6 +28,9 @@ boxes refer to them by id.
       used while the app was open to `example.com` accounts). Rotating `AUTH_SECRET` signs everyone out — do it last, announced.
 - [ ] **E-3** `APP_URL=https://app.deza.ai` and `CLIENT_APP_URL=https://login.deza.ai`
       exactly — `https://`, no trailing slash. An `http://` value drops the secure cookie flags silently.
+      A value still on `pirs.io`, or any other wrong host variable, is named at startup by a
+      `[hosts]` error in the function logs (`lib/host-config-warning.ts`). In production, staff and
+      admin email links use `app.<root>` and `admin.<root>` whatever `APP_URL` says (`lib/staff-urls.ts`).
 - [ ] **E-4** `PAYMENT_PROVIDER=stripe` in Production. Without it the mock provider is
       chosen even with keys present (`lib/providers/payments/index.ts:18`).
 

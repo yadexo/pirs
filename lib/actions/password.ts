@@ -8,7 +8,8 @@ import { rawDb } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { getEmailProvider } from "@/lib/providers/notifications";
 import { consumePasswordToken, issuePasswordToken, MIN_PASSWORD_LENGTH, RESET_TTL_MS } from "@/lib/password-tokens";
-import { appUrl } from "@/lib/app-url";
+import { staffUrlFor } from "@/lib/staff-urls";
+import { isRealProduction } from "@/lib/deploy-env";
 import { clinicAppOrigin } from "@/lib/clinic-app-link";
 import { chooseAccount, isPortal, portalRoles, type Portal } from "@/lib/portal-scope";
 import { logReset } from "@/lib/signin-log";
@@ -89,9 +90,9 @@ export async function requestPasswordResetAction(_prev: FormState, fd: FormData)
     const token = await issuePasswordToken(account.id, RESET_TTL_MS);
     // A client's link has to open on the origin they actually use: the
     // clinic's own domain when it has one, the shared client host otherwise.
-    // Staff and platform admins belong on this deployment's own host, which
-    // is the portal.
-    const origin = clinicSlug ? await clinicAppOrigin(clinicSlug) : appUrl();
+    // Staff open theirs on the clinic portal, platform admins on the admin
+    // host — the one whose sign-in considers them (lib/staff-urls.ts).
+    const origin = clinicSlug ? await clinicAppOrigin(clinicSlug) : staffUrlFor(account.role);
     const resetUrl = `${origin}/set-password?token=${encodeURIComponent(token)}`;
 
     // A platform admin has no clinic — the agency's own identity stands in,
@@ -148,5 +149,10 @@ export async function setPasswordAction(_prev: FormState, fd: FormData): Promise
 
   // On the clinic's domain its app is the whole host, so home is "/".
   if (hostClinic) redirect("/?password=updated");
-  redirect(result.role === "CUSTOMER" && result.tenantSlug ? `/app/${result.tenantSlug}?password=updated` : "/login?reason=password-updated");
+  if (result.role === "CUSTOMER" && result.tenantSlug) redirect(`/app/${result.tenantSlug}?password=updated`);
+  // In production, the sign-in of the host this account belongs to — even
+  // when the link was opened on another, such as an old-domain email
+  // (lib/staff-urls.ts). Elsewhere there is one host: stay on it.
+  const signIn = "/login?reason=password-updated";
+  redirect(isRealProduction() ? `${staffUrlFor(result.role)}${signIn}` : signIn);
 }

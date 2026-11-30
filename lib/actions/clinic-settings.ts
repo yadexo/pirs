@@ -11,7 +11,7 @@ import { getEmailProvider } from "@/lib/providers/notifications";
 import { logEmailSend } from "@/lib/emails/send-log";
 import { isPermissionKey } from "@/lib/permissions";
 import { WEEKDAYS, type OpeningHours } from "@/lib/opening-hours";
-import { appUrl } from "@/lib/app-url";
+import { clinicPortalUrl } from "@/lib/staff-urls";
 import { checkWindow, DEFAULT_WINDOW_END, DEFAULT_WINDOW_START } from "@/lib/marketing-window";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { arg, args, INVALID_REQUEST, validArgs } from "@/lib/action-args";
@@ -279,7 +279,7 @@ async function limitTeamWrites(actorUserId: string) {
 
 async function sendInvite(merchantId: string, userId: string, email: string, firstName: string) {
   const token = await issuePasswordToken(userId, INVITE_TTL_MS);
-  const link = `${appUrl()}/set-password?token=${encodeURIComponent(token)}`;
+  const link = `${clinicPortalUrl()}/set-password?token=${encodeURIComponent(token)}`;
   const branding = await rawDb.tenantBranding.findUnique({ where: { tenantId: merchantId }, select: { businessName: true } });
   const clinic = branding?.businessName ?? "your clinic";
   const result = await getEmailProvider().send({

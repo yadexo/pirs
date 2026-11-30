@@ -2,7 +2,7 @@ import "server-only";
 import { rawDb } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 import { issuePasswordToken, ADMIN_INVITE_TTL_MS } from "@/lib/password-tokens";
-import { appUrl } from "@/lib/app-url";
+import { adminUrl } from "@/lib/staff-urls";
 import { getEmailProvider } from "@/lib/providers/notifications";
 import { logEmailSend } from "@/lib/emails/send-log";
 import { senderFor } from "@/lib/emails/sender";
@@ -113,10 +113,12 @@ export async function createPlatformAdminInvite(input: NewPlatformAdmin): Promis
 
   // No token when there is nothing to set: an unused one would be a second,
   // quieter way into an account that already has a password.
-  let loginUrl = `${appUrl()}/login?next=${encodeURIComponent("/agency")}`;
+  // On the admin host, where the sign-in considers platform admins; the
+  // clinic portal's never does (lib/staff-urls.ts).
+  let loginUrl = `${adminUrl()}/login?next=${encodeURIComponent("/agency")}`;
   if (!chosenHash) {
     const token = await issuePasswordToken(admin.id, ADMIN_INVITE_TTL_MS);
-    loginUrl = `${appUrl()}/set-password?token=${encodeURIComponent(token)}`;
+    loginUrl = `${adminUrl()}/set-password?token=${encodeURIComponent(token)}`;
   }
 
   const agency = await rawDb.agencySettings.findFirst({ select: { name: true, senderName: true, logoLightUrl: true, primaryColor: true } });

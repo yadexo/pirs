@@ -1,5 +1,6 @@
 import { authUrlWarning } from "@/lib/auth-url-warning";
 import { emailConfigWarning } from "@/lib/email-config-warning";
+import { hostConfigWarning } from "@/lib/host-config-warning";
 import { buildErrorReport, reportError } from "@/lib/observability";
 
 /** Called by Next.js for unhandled server errors. See lib/observability.ts. */
@@ -23,4 +24,8 @@ export function register() {
   // password reset and nothing arrives (lib/email-config-warning.ts).
   const email = emailConfigWarning();
   if (email) (email.level === "error" ? console.error : console.warn)(email.message);
+  // A host variable still on the old domain otherwise shows up only when an
+  // emailed link opens there (lib/host-config-warning.ts).
+  const hosts = hostConfigWarning();
+  if (hosts) (hosts.level === "error" ? console.error : console.warn)(hosts.message);
 }

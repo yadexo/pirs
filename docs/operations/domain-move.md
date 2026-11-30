@@ -81,6 +81,14 @@ Wait for a certificate on all four before going further.
 | `LEGACY_ROOT_DOMAIN` | `pirs.io` — **step 9, not now** | unset |
 | `S3_PUBLIC_URL` | the R2 custom domain, once step 8 is done | unchanged |
 
+After a redeploy, the function logs say `[hosts] …` at startup if any of these
+host values is wrong, naming the variable and what it should be
+(`lib/host-config-warning.ts`). `APP_URL` was left on `https://clinic.pirs.io`
+once, and a new clinic owner's welcome email opened there. In production,
+staff and admin email links now come from `app.<root>` and `admin.<root>`
+regardless (`lib/staff-urls.ts`), but `APP_URL` still sets the secure cookie
+flag and the Apple Pay domains, so it has to be right too.
+
 **`CLIENT_APP_URL` must stay unset on Preview.** Setting it is what switches
 link generation from the long `/app/<clinic>` form to the short `/<clinic>`
 one, everywhere at once — QR codes, emails, push payloads. Staging is not a
