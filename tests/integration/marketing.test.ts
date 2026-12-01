@@ -2,15 +2,15 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { rawDb } from "@/lib/db";
 import { deleteTenantCompletely } from "@/lib/tenant-deletion";
 
-const sent: { userId: string; title: string }[] = [];
+const sent: { userId: string; title: string; url?: string; icon?: string }[] = [];
 vi.mock("@/lib/web-push", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/web-push")>();
   return {
     ...actual,
     // One device per client, always accepted: this file is about the rules,
     // not about talking to a push service.
-    sendToClient: async (userId: string, message: { title: string }) => {
-      sent.push({ userId, title: message.title });
+    sendToClient: async (userId: string, message: { title: string; url?: string; icon?: string }) => {
+      sent.push({ userId, title: message.title, url: message.url, icon: message.icon });
       return { sent: 1, removed: 0, failed: 0 };
     },
     notifyClientQuietly: async () => {},
@@ -373,6 +373,13 @@ describe("discounts and marketing", () => {
     expect(first.birthdays).toBe(1);
     expect(second.birthdays).toBe(0);
     expect(sent.filter((s) => s.userId === birthdayClient.userId)).toHaveLength(1);
+    // Paths inside the clinic's app, as every push message carries them:
+    // deliver() puts the clinic's own prefix in front for each device
+    // (lib/push-base-path.ts). The greeting used to carry the prefix itself
+    // as well, so a tap opened /<clinic>/<clinic>/shop.
+    const greeting = sent.find((s) => s.userId === birthdayClient.userId)!;
+    expect(greeting.url).toBe("/shop");
+    expect(greeting.icon).toBe("/app-icon/192.png");
 
     const greetings = await rawDb.birthdayGreeting.findMany({ where: { tenantId: clinic } });
     expect(greetings).toHaveLength(1);

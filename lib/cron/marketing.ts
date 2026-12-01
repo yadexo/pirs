@@ -34,11 +34,6 @@ export interface MarketingRunResult extends Record<string, number | string> {
  */
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
-function clinicPath(slug: string, rest = ""): string {
-  const short = Boolean(process.env.CLIENT_APP_URL);
-  return `${short ? "" : "/app"}/${encodeURIComponent(slug)}${rest}`;
-}
-
 async function sendDueCampaigns(now: Date): Promise<{ campaigns: number; devices: number; held: number }> {
   const due = await rawDb.notificationCampaign.findMany({
     where: {
@@ -210,8 +205,10 @@ async function sendBirthdayGreetings(now: Date): Promise<{ greetings: number; de
           message: {
             title: clinicName,
             body,
-            url: clinicPath(clinic.tenant.slug, "/shop"),
-            icon: clinicPath(clinic.tenant.slug, "/app-icon/192.png"),
+            // Inside the clinic's app, like every push message: deliver()
+            // adds the clinic's own prefix per device (lib/push-base-path.ts).
+            url: "/shop",
+            icon: "/app-icon/192.png",
           },
         },
       );

@@ -78,7 +78,6 @@ export async function givePersonalDiscountAction(merchantId: string, input: z.in
       select: { slug: true, name: true, branding: { select: { businessName: true } } },
     });
     const clinicName = tenant.branding?.businessName ?? tenant.name;
-    const base = `${process.env.CLIENT_APP_URL ? "" : "/app"}/${encodeURIComponent(tenant.slug)}`;
 
     const campaign = await rawDb.notificationCampaign.create({
       data: {
@@ -110,8 +109,10 @@ export async function givePersonalDiscountAction(merchantId: string, input: z.in
       message: {
         title: clinicName,
         body: campaign.body,
-        url: `${base}/shop`,
-        icon: `${base}/app-icon/192.png`,
+        // Inside the clinic's app, like every push message: deliver() adds
+        // the clinic's own prefix per device (lib/push-base-path.ts).
+        url: "/shop",
+        icon: "/app-icon/192.png",
       },
     });
 
