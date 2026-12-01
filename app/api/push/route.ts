@@ -33,6 +33,12 @@ const subscribe = z.object({
   surface: z.enum(["SHEET", "CARD", "SETTINGS"]).optional(),
   /** The "also send me offers" box, when the prompt showed one and it was ticked. */
   offers: z.boolean().optional(),
+  /**
+   * The app's daily re-send of a subscription it already has
+   * (lib/push-sync.ts): puts the device back if the server lost it, and is
+   * not turning anything on — no welcome push, no tally, no consent change.
+   */
+  quiet: z.boolean().optional(),
 });
 const unsubscribe = z.object({ action: z.literal("unsubscribe"), endpoint: z.string().url().max(2000) });
 const test = z.object({ action: z.literal("test") });
@@ -69,9 +75,11 @@ export const POST = withAuthErrors(async (req: Request) => {
   }
 
   const test = input.action === "test";
+  const quiet = input.action === "subscribe" && input.quiet === true;
   // The window is part of the key, so changing it starts a fresh count rather
   // than leaving anyone held by a bucket that an older, longer window opened.
-  const key = test ? `push:test:${TEST_WINDOW_MS}:${user.id}` : `push:${input.action}:${user.id}`;
+  // A quiet re-send counts on its own, so it never uses up a real subscribe.
+  const key = test ? `push:test:${TEST_WINDOW_MS}:${user.id}` : quiet ? `push:resend:${user.id}` : `push:${input.action}:${user.id}`;
   const limit = await rateLimit(key, test ? TESTS_PER_WINDOW : 20, test ? TEST_WINDOW_MS : 60 * 60 * 1000);
   if (!limit.ok) {
     return NextResponse.json(
@@ -142,6 +150,10 @@ export const POST = withAuthErrors(async (req: Request) => {
       lastUsedAt: new Date(),
     },
   });
+
+  // The daily re-send ends here: the device is stored again, and nothing was
+  // turned on, so nothing is counted, consented to or announced.
+  if (input.quiet === true) return NextResponse.json({ ok: true });
 
   if (alreadyThisClients === 0 && user.customerProfileId) {
     const declinesSoFar = await db.notificationPromptEvent.count({

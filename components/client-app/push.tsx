@@ -9,6 +9,7 @@ import { clientRecordNotificationPromptAction } from "@/lib/actions/client-app";
 import { choosePrompt, type PromptHistory, type PromptSurface, type PushState } from "@/lib/notification-prompt";
 import { useInAppBookings } from "@/components/in-app-bookings";
 import { bookingKey } from "@/lib/booking-copy";
+import { RESENT_AT_KEY, shouldResend } from "@/lib/push-sync";
 
 /**
  * Turning notifications on, and the places a client can do it: a bottom sheet
@@ -41,6 +42,42 @@ async function post(action: string, extra: Record<string, unknown> = {}): Promis
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
   return { ok: res.ok, error: data.error, message: data.message };
+}
+
+/**
+ * Re-sends a subscription the browser already has, at most once a day, so a
+ * device the server lost is stored again (lib/push-sync.ts). Asks nothing and
+ * shows nothing; any failure is left for tomorrow's attempt.
+ *
+ * The time is written before sending, not after: the hook runs in more than
+ * one component on a page, and both would otherwise send. A failed send
+ * clears it again, so the next start tries rather than waiting a day.
+ */
+async function resendQuietly(subscription: PushSubscription): Promise<void> {
+  let last: number | null = null;
+  try {
+    const stored = window.localStorage.getItem(RESENT_AT_KEY);
+    last = stored === null ? null : Number(stored);
+  } catch {
+    // No storage (private mode): re-sending on every start is harmless.
+  }
+  if (!shouldResend(last, Date.now())) return;
+  const remember = (value: string | null) => {
+    try {
+      if (value === null) window.localStorage.removeItem(RESENT_AT_KEY);
+      else window.localStorage.setItem(RESENT_AT_KEY, value);
+    } catch {
+      // As above.
+    }
+  };
+  remember(String(Date.now()));
+  try {
+    const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    const res = await post("subscribe", { endpoint: json.endpoint, keys: json.keys, quiet: true });
+    if (!res.ok) remember(null);
+  } catch {
+    remember(null);
+  }
 }
 
 /** Where a tap happened, for the clinic's tally. */
@@ -86,7 +123,9 @@ export function usePush() {
     }
     const registration = await navigator.serviceWorker.ready;
     const existing = await registration.pushManager.getSubscription();
-    setState(existing && Notification.permission === "granted" ? "on" : "off");
+    const on = Boolean(existing) && Notification.permission === "granted";
+    setState(on ? "on" : "off");
+    if (on && existing) void resendQuietly(existing);
   }, []);
 
   React.useEffect(() => {
