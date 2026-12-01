@@ -9,7 +9,9 @@
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { RESEND_EVERY_MS, shouldResend } from "@/lib/push-sync";
+import { RESEND_EVERY_MS, shouldResend, stateAfterCheck } from "@/lib/push-sync";
+import nl from "@/messages/nl.json";
+import en from "@/messages/en.json";
 
 describe("the daily quiet re-send", () => {
   const now = Date.parse("2026-12-01T12:00:00Z");
@@ -36,5 +38,29 @@ describe("the daily quiet re-send", () => {
     const hook = readFileSync("components/client-app/push.tsx", "utf8");
     expect(hook).toMatch(/shouldResend\(/);
     expect(hook).toMatch(/quiet: true/);
+  });
+});
+
+/**
+ * "On" also means the server has this device. A browser subscription the
+ * server has no row for receives nothing, so the app says it is off and asks
+ * for it to be turned on again, rather than claiming "on".
+ */
+describe("checking with the server", () => {
+  it("is off when the server has no row for this device, on when it has", () => {
+    expect(stateAfterCheck(true)).toBe("on");
+    expect(stateAfterCheck(false)).toBe("off");
+  });
+
+  it("stays on when the check itself failed: offline or busy is not proof of anything", () => {
+    expect(stateAfterCheck(null)).toBe("on");
+  });
+
+  it("is what the app does on start, with a prompt to turn notifications on again", () => {
+    const hook = readFileSync("components/client-app/push.tsx", "utf8");
+    expect(hook).toMatch(/post\("check"/);
+    expect(hook).toMatch(/stateAfterCheck\(/);
+    expect(hook).toMatch(/t\("reconnect"\)/);
+    for (const messages of [nl, en]) expect((messages.clientApp.notifications as Record<string, string>).reconnect).toBeTruthy();
   });
 });

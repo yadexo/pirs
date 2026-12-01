@@ -95,3 +95,57 @@ describe("a quiet re-send", () => {
     await rawDb.customerProfile.update({ where: { id: profileId }, data: { pushConsent: false } });
   });
 });
+
+/** The app's "is this device stored?" question, answered for the asking client only. */
+describe("checking whether this device is stored", () => {
+  const stamp = Date.now();
+  let tenantId: string;
+  const ids: Record<string, string> = {};
+  const endpoint = `https://push.example.test/${stamp}/checked`;
+  const otherEndpoint = `https://push.example.test/${stamp}/someone-else`;
+
+  const actAs = (who: "me" | "other") =>
+    rbacMocks.requireCustomerContext.mockResolvedValue({
+      db: getTenantDb(tenantId),
+      user: { id: ids[who], role: "CUSTOMER", tenantId, customerProfileId: ids[`${who}Profile`], permissions: [] },
+    });
+  const check = async (e: string) => {
+    const res = await route.POST(
+      new Request("http://localhost/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "check", endpoint: e }) }),
+    );
+    return { status: res.status, body: (await res.json()) as { ok?: boolean; stored?: boolean } };
+  };
+
+  beforeAll(async () => {
+    tenantId = (await rawDb.tenant.create({ data: { slug: `check-${stamp}`, name: "Check Clinic" } })).id;
+    for (const who of ["me", "other"] as const) {
+      const u = await rawDb.user.create({ data: { tenantId, email: `check-${who}-${stamp}@example.com`, passwordHash: "x", role: "CUSTOMER" } });
+      ids[who] = u.id;
+      ids[`${who}Profile`] = (await rawDb.customerProfile.create({ data: { tenantId, userId: u.id, firstName: who, lastName: "Check" } })).id;
+    }
+    await rawDb.pushSubscription.create({ data: { tenantId, userId: ids.other!, endpoint: otherEndpoint, p256dh: "p", auth: "a" } });
+  });
+  afterAll(async () => {
+    await deleteTenantCompletely(tenantId);
+  });
+
+  it("says stored for this client's own device, and not stored once the row is gone", async () => {
+    actAs("me");
+    await rawDb.pushSubscription.create({ data: { tenantId, userId: ids.me!, endpoint, p256dh: "p", auth: "a" } });
+    expect(await check(endpoint)).toEqual({ status: 200, body: { ok: true, stored: true } });
+    await rawDb.pushSubscription.delete({ where: { endpoint } });
+    expect(await check(endpoint)).toEqual({ status: 200, body: { ok: true, stored: false } });
+  });
+
+  it("says not stored for another client's device: one client learns nothing about another's", async () => {
+    actAs("me");
+    expect((await check(otherEndpoint)).body).toEqual({ ok: true, stored: false });
+  });
+
+  it("changes nothing", async () => {
+    actAs("me");
+    const before = await rawDb.pushSubscription.count({ where: { tenantId } });
+    await check(endpoint);
+    expect(await rawDb.pushSubscription.count({ where: { tenantId } })).toBe(before);
+  });
+});

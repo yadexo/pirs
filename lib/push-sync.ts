@@ -24,3 +24,14 @@ export function shouldResend(lastResentAt: number | null, now: number): boolean 
   if (lastResentAt === null || !Number.isFinite(lastResentAt) || lastResentAt > now) return true;
   return now - lastResentAt >= RESEND_EVERY_MS;
 }
+
+/**
+ * What to show once the server has been asked whether it stores this device.
+ * A browser subscription with no row behind it receives nothing, so it is
+ * "off", and the app asks for it to be turned on again. `null` is a check
+ * that failed (offline, busy): no proof of anything, so the browser's own
+ * answer stands.
+ */
+export function stateAfterCheck(stored: boolean | null): "on" | "off" {
+  return stored === false ? "off" : "on";
+}

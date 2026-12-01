@@ -42,7 +42,14 @@ const subscribe = z.object({
 });
 const unsubscribe = z.object({ action: z.literal("unsubscribe"), endpoint: z.string().url().max(2000) });
 const test = z.object({ action: z.literal("test") });
-const body = z.discriminatedUnion("action", [subscribe, unsubscribe, test]);
+/**
+ * Whether this client has this device stored. The app asks on start: a
+ * browser subscription with no row here receives nothing (lib/push-sync.ts).
+ * A POST, not a GET, so the endpoint — which lets anyone send to the device —
+ * never sits in a URL or an access log.
+ */
+const check = z.object({ action: z.literal("check"), endpoint: z.string().url().max(2000) });
+const body = z.discriminatedUnion("action", [subscribe, unsubscribe, test, check]);
 
 /** Tells the browser which key to subscribe with, and whether it is worth asking. */
 export const GET = withAuthErrors(async () => {
@@ -72,6 +79,19 @@ export const POST = withAuthErrors(async (req: Request) => {
     // Scoped to this client: one person cannot delete another's device.
     const { count } = await rawDb.pushSubscription.deleteMany({ where: { userId: user.id, endpoint: input.endpoint } });
     return NextResponse.json({ ok: true, removed: count });
+  }
+
+  if (input.action === "check") {
+    // Asked on every start, by each part of the app that shows the switch,
+    // so it has its own, roomier allowance. Over it, the app keeps showing
+    // what the browser says (stateAfterCheck(null)).
+    if (!(await rateLimit(`push:check:${user.id}`, 120, 60 * 60 * 1000)).ok) {
+      return NextResponse.json({ error: "Too many checks. Try again in a while." }, { status: 429 });
+    }
+    // Scoped to this client like everything here: another client's device
+    // reads as "not stored", which tells them nothing.
+    const stored = (await rawDb.pushSubscription.count({ where: { userId: user.id, endpoint: input.endpoint } })) > 0;
+    return NextResponse.json({ ok: true, stored });
   }
 
   const test = input.action === "test";

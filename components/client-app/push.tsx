@@ -9,7 +9,7 @@ import { clientRecordNotificationPromptAction } from "@/lib/actions/client-app";
 import { choosePrompt, type PromptHistory, type PromptSurface, type PushState } from "@/lib/notification-prompt";
 import { useInAppBookings } from "@/components/in-app-bookings";
 import { bookingKey } from "@/lib/booking-copy";
-import { RESENT_AT_KEY, shouldResend } from "@/lib/push-sync";
+import { RESENT_AT_KEY, shouldResend, stateAfterCheck } from "@/lib/push-sync";
 
 /**
  * Turning notifications on, and the places a client can do it: a bottom sheet
@@ -34,14 +34,24 @@ function supported(): boolean {
   return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
-async function post(action: string, extra: Record<string, unknown> = {}): Promise<{ ok: boolean; error?: string; message?: string }> {
+async function post(action: string, extra: Record<string, unknown> = {}): Promise<{ ok: boolean; error?: string; message?: string; stored?: boolean }> {
   const res = await fetch("/api/push", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...extra }),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-  return { ok: res.ok, error: data.error, message: data.message };
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; stored?: boolean };
+  return { ok: res.ok, error: data.error, message: data.message, stored: data.stored };
+}
+
+/** Whether the server stores this device; null when it could not be asked. */
+async function storedOnServer(endpoint: string): Promise<boolean | null> {
+  try {
+    const res = await post("check", { endpoint });
+    return res.ok && typeof res.stored === "boolean" ? res.stored : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -53,7 +63,7 @@ async function post(action: string, extra: Record<string, unknown> = {}): Promis
  * one component on a page, and both would otherwise send. A failed send
  * clears it again, so the next start tries rather than waiting a day.
  */
-async function resendQuietly(subscription: PushSubscription): Promise<void> {
+async function resendQuietly(subscription: PushSubscription): Promise<"sent" | "skipped" | "failed"> {
   let last: number | null = null;
   try {
     const stored = window.localStorage.getItem(RESENT_AT_KEY);
@@ -61,7 +71,7 @@ async function resendQuietly(subscription: PushSubscription): Promise<void> {
   } catch {
     // No storage (private mode): re-sending on every start is harmless.
   }
-  if (!shouldResend(last, Date.now())) return;
+  if (!shouldResend(last, Date.now())) return "skipped";
   const remember = (value: string | null) => {
     try {
       if (value === null) window.localStorage.removeItem(RESENT_AT_KEY);
@@ -74,10 +84,12 @@ async function resendQuietly(subscription: PushSubscription): Promise<void> {
   try {
     const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
     const res = await post("subscribe", { endpoint: json.endpoint, keys: json.keys, quiet: true });
-    if (!res.ok) remember(null);
+    if (res.ok) return "sent";
+    remember(null);
   } catch {
     remember(null);
   }
+  return "failed";
 }
 
 /** Where a tap happened, for the clinic's tally. */
@@ -91,6 +103,8 @@ export function usePush() {
   const [permission, setPermission] = React.useState<NotificationPermission | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
+  /** The browser had a subscription the server did not: shown as off, with a request to turn it on again. */
+  const [lost, setLost] = React.useState(false);
   const keyRef = React.useRef<string | null>(null);
 
   const read = React.useCallback(async () => {
@@ -123,9 +137,19 @@ export function usePush() {
     }
     const registration = await navigator.serviceWorker.ready;
     const existing = await registration.pushManager.getSubscription();
-    const on = Boolean(existing) && Notification.permission === "granted";
-    setState(on ? "on" : "off");
-    if (on && existing) void resendQuietly(existing);
+    if (!existing || Notification.permission !== "granted") {
+      setState("off");
+      return;
+    }
+    setState("on");
+    // The browser says on; the server has to have the device too, or nothing
+    // arrives. A due daily re-send stores it again, which settles it;
+    // otherwise ask. Not stored: off, with a request to turn it on again.
+    if ((await resendQuietly(existing)) === "sent") return;
+    if (stateAfterCheck(await storedOnServer(existing.endpoint)) === "off") {
+      setState("off");
+      setLost(true);
+    }
   }, []);
 
   React.useEffect(() => {
@@ -164,6 +188,7 @@ export function usePush() {
           return "error";
         }
         setState("on");
+        setLost(false);
         return "on";
       } catch {
         setMessage(t("deviceFailed"));
@@ -186,6 +211,7 @@ export function usePush() {
         await subscription.unsubscribe();
       }
       setState("off");
+      setLost(false);
     } catch {
       setMessage(t("disableFailed"));
     } finally {
@@ -201,7 +227,9 @@ export function usePush() {
     setBusy(false);
   }, [t]);
 
-  return { state, permission, busy, message, enable, disable, sendTest };
+  // A message of the hook's own (a failure, a test result) wins; otherwise a
+  // device the server lost asks to be turned on again.
+  return { state, permission, busy, message: message ?? (lost ? t("reconnect") : null), enable, disable, sendTest };
 }
 
 const SURFACE: Record<PromptSurface, "SHEET" | "CARD" | "SETTINGS_HELP"> = {

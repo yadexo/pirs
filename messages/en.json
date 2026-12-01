@@ -695,7 +695,8 @@
       "settingsOff": "Off for this device.",
       "switchLabel": "Notifications",
       "sendTest": "Send test notification",
-      "sending": "Sending…"
+      "sending": "Sending…",
+      "reconnect": "Notifications are no longer reaching this device. Turn them on again."
     },
     "unavailable": {
       "title": "Temporarily unavailable",

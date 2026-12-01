@@ -695,7 +695,8 @@
       "settingsOff": "Uit voor dit apparaat.",
       "switchLabel": "Meldingen",
       "sendTest": "Testmelding versturen",
-      "sending": "Versturen…"
+      "sending": "Versturen…",
+      "reconnect": "Meldingen komen op dit apparaat niet meer aan. Zet ze opnieuw aan."
     },
     "unavailable": {
       "title": "Tijdelijk niet beschikbaar",
