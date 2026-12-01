@@ -83,6 +83,47 @@ function isGone(err: unknown): boolean {
   return err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410);
 }
 
+/*
+ * Why a push did not arrive, one [web-push] line each, so Vercel's logs can
+ * answer it (tests/web-push-logging.test.ts). An endpoint's full address is
+ * what lets anyone send to that device, so only its host — which push
+ * service — is ever written, and anything address-shaped in a push service's
+ * answer is cut down the same way.
+ */
+
+/** The push service a device's endpoint belongs to: web.push.apple.com, fcm.googleapis.com, … */
+function serviceOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).hostname || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** A push service's answer, short and on one line, with any address or token in it reduced. */
+function reasonOf(err: unknown): string {
+  const raw = err instanceof WebPushError ? err.body || err.message : err instanceof Error ? err.message : String(err);
+  return raw
+    .replace(/https?:\/\/([^/\s"']+)[^\s"']*/g, "$1/…")
+    .replace(/[A-Za-z0-9_-]{24,}/g, "…")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
+function logSendProblem(row: StoredSubscription, err: unknown, gone: boolean) {
+  const status = err instanceof WebPushError ? String(err.statusCode) : "none";
+  const where = `status=${status} service=${serviceOf(row.endpoint)} origin=${row.origin ?? "none"}`;
+  if (gone) console.info(`[web-push] device removed ${where}`);
+  else console.warn(`[web-push] send failed ${where} reason="${reasonOf(err)}"`);
+}
+
+/** Said once per server instance: a missing key is the same answer for every message. */
+let toldMissingKeys = false;
+function missingVapid(): string[] {
+  return (["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"] as const).filter((name) => !process.env[name]);
+}
+
 /**
  * Sends one message to a set of devices, deleting the ones that are gone.
  * Exported for the tests; callers use the two functions below.
@@ -122,8 +163,10 @@ export async function deliver(subscriptions: StoredSubscription[], message: Push
         await send({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, await payloadFor(row));
         alive.push(row.id);
       } catch (err) {
-        if (isGone(err)) dead.push(row.id);
+        const gone = isGone(err);
+        if (gone) dead.push(row.id);
         else failed += 1;
+        logSendProblem(row, err, gone);
       }
     }),
   );
@@ -139,6 +182,9 @@ const SELECT = { id: true, endpoint: true, p256dh: true, auth: true, origin: tru
 /** Every device belonging to one client. */
 export async function sendToClient(userId: string, message: PushMessage, send?: Sender): Promise<PushOutcome> {
   const subscriptions = await rawDb.pushSubscription.findMany({ where: { userId }, select: SELECT });
+  // A client whose app says "on" while no device is stored here looks just
+  // like one who was sent something, unless this is said.
+  if (subscriptions.length === 0) console.info(`[web-push] nothing sent: no devices for user ${userId}`);
   return deliver(subscriptions, message, send);
 }
 
@@ -148,7 +194,13 @@ export async function sendToClient(userId: string, message: PushMessage, send?: 
  * has already been applied.
  */
 export async function notifyClientQuietly(userId: string, message: PushMessage): Promise<void> {
-  if (!vapidConfigured()) return;
+  if (!vapidConfigured()) {
+    if (!toldMissingKeys) {
+      toldMissingKeys = true;
+      console.warn(`[web-push] nothing sent: ${missingVapid().join(", ")} not set`);
+    }
+    return;
+  }
   try {
     await sendToClient(userId, message);
   } catch (err) {
