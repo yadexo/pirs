@@ -734,6 +734,9 @@ function marketingWindow(fd: FormData): { marketingWindowStartMinutes: number; m
   return { marketingWindowStartMinutes: start, marketingWindowEndMinutes: end, marketingDailyLimit };
 }
 
+const NOTIFICATION_SECTIONS = ["sendWhen", "window", "birthday"] as const;
+type NotificationSection = (typeof NOTIFICATION_SECTIONS)[number];
+
 export async function saveNotificationSettingsAction(merchantId: string, fd: FormData): Promise<ActionResult> {
   if (!validArgs(args([arg.id, arg.formData]), [merchantId, fd])) return { error: INVALID_REQUEST };
   return runAction(async () => {
@@ -741,15 +744,33 @@ export async function saveNotificationSettingsAction(merchantId: string, fd: For
     // notifyBookingConfirmations and notifyAppointmentReminders are not on
     // the form — nothing sends either message yet — and keep their stored
     // values rather than being written from a form that does not show them.
+    //
+    // The page has three forms posting here, one per section. Each writes
+    // only its own fields: a missing field reads as "off" or as a default, so
+    // writing them all let saving the birthday greeting reset the sending
+    // hours to 09:00-22:00, and saving the hours switch the greeting off
+    // (tests/integration/notification-settings-sections.test.ts). No section
+    // at all writes everything, as before.
+    const section = formText(fd, "section");
+    if (section !== undefined && !NOTIFICATION_SECTIONS.includes(section as NotificationSection)) throw new ActionError("Unknown settings section.");
+    const has = (s: NotificationSection) => section === undefined || section === s;
     const data = {
-      notifyPointsEarned: formBool(fd, "notifyPointsEarned"),
-      ...marketingWindow(fd),
-      birthdayMessageEnabled: formBool(fd, "birthdayMessageEnabled"),
-      birthdayMessage: formText(fd, "birthdayMessage") ?? null,
-      // A percentage of zero means a greeting with no present attached.
-      birthdayDiscountPercent: Math.min(100, Math.max(0, Number(formText(fd, "birthdayDiscountPercent") ?? 0) || 0)),
-      birthdayDiscountDays: Math.min(365, Math.max(1, Number(formText(fd, "birthdayDiscountDays") ?? 14) || 14)),
-      notifyMembershipBilling: formBool(fd, "notifyMembershipBilling"),
+      ...(has("sendWhen")
+        ? {
+            notifyPointsEarned: formBool(fd, "notifyPointsEarned"),
+            notifyMembershipBilling: formBool(fd, "notifyMembershipBilling"),
+          }
+        : {}),
+      ...(has("window") ? marketingWindow(fd) : {}),
+      ...(has("birthday")
+        ? {
+            birthdayMessageEnabled: formBool(fd, "birthdayMessageEnabled"),
+            birthdayMessage: formText(fd, "birthdayMessage") ?? null,
+            // A percentage of zero means a greeting with no present attached.
+            birthdayDiscountPercent: Math.min(100, Math.max(0, Number(formText(fd, "birthdayDiscountPercent") ?? 0) || 0)),
+            birthdayDiscountDays: Math.min(365, Math.max(1, Number(formText(fd, "birthdayDiscountDays") ?? 14) || 14)),
+          }
+        : {}),
     };
     await upsertSettings(merchantId, data);
     await ctx.audit("settings.notifications.updated", "TenantSettings", merchantId, data);

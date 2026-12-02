@@ -40,6 +40,17 @@ export function SendingWindowFields({
         {t("sendAnyTime")}
       </label>
 
+      {/* A disabled select is left out of the submitted form, so with the box
+          ticked the whole day is sent from here. Without these, "any time"
+          was saved as the 09:00-22:00 default
+          (tests/integration/notification-settings-sections.test.ts). */}
+      {allDay && (
+        <>
+          <input type="hidden" name="marketingWindowStartMinutes" value={0} />
+          <input type="hidden" name="marketingWindowEndMinutes" value={DAY_MINUTES} />
+        </>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         <SelectField
           label={t("from")}

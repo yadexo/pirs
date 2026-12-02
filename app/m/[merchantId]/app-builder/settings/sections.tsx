@@ -960,6 +960,8 @@ export function NotificationsSection({ merchantId, data, canEdit }: { merchantId
       <SettingsForm merchantId={merchantId} save={saveNotificationSettingsAction} canEdit={canEdit}>
         {() => (
           <FormSection title={t("sendWhenTitle")}>
+            {/* Each form saves only its own section (saveNotificationSettingsAction). */}
+            <input type="hidden" name="section" value="sendWhen" />
             <p className="text-[12px] text-ink-muted">{t("respectedHint")}</p>
             {/* No booking-confirmation or appointment-reminder toggles: nothing
                 sends either message yet, so a switch would promise one. The
@@ -972,6 +974,7 @@ export function NotificationsSection({ merchantId, data, canEdit }: { merchantId
       <SettingsForm merchantId={merchantId} save={saveNotificationSettingsAction} canEdit={canEdit}>
         {(errors) => (
           <FormSection title={t("marketingWindowTitle")}>
+            <input type="hidden" name="section" value="window" />
             <p className="text-[12px] text-ink-muted">
               {t("marketingWindowDescription")}
             </p>
@@ -987,6 +990,7 @@ export function NotificationsSection({ merchantId, data, canEdit }: { merchantId
       <SettingsForm merchantId={merchantId} save={saveNotificationSettingsAction} canEdit={canEdit}>
         {(errors) => (
           <FormSection title={t("birthdaysTitle")}>
+            <input type="hidden" name="section" value="birthday" />
             <p className="text-[12px] text-ink-muted">
               {t("birthdaysDescription")}
             </p>
