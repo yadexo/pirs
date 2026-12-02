@@ -203,9 +203,7 @@ between Production and Preview. "Rotate" = change before go-live.
 | `PLATFORM_FEE_PERCENT` | yes | **0% fee, silently** | no | no | ☐ |
 | `APPLE_PAY_DOMAINS` | no | only the two hosts registered | no | no | ☐ |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | yes for push | push "not set up" (501); app still works | share with Preview is **wrong** — a Preview push would reach real devices with real keys; use separate keys | no | ☐ |
-| `PUSH_PROVIDER` | `webpush` | campaigns through the mock channel | no | no | ☐ |
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | yes: `EMAIL_PROVIDER=resend`, `EMAIL_FROM` on `mail.deza.ai` | no email sent (welcome, reset, invites); Production logs `[email] … NOT sent` | key: yes (scoped keys); `EMAIL_FROM` differs (`staging@mail.deza.ai`) | no | ☐ |
-| `SMS_PROVIDER`, `TWILIO_*` | no | SMS is a stub either way | — | — | ☐ leave unset |
 | `STORAGE_PROVIDER`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL`, `S3_ENDPOINT`, `S3_REGION` | yes, `s3` | uploads fail with "cannot write to disk" | bucket/prefix: recommended | key: yes if ever in a `.env` on a laptop | ☐ |
 | `CRON_SECRET` | yes | `/api/cron/*` returns 503; nothing runs | yes | **yes** (E-2) | ☐ |
 | `SENTRY_DSN` | strongly | errors only in Vercel logs | yes (two projects) | no | ☐ |

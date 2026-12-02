@@ -5,8 +5,6 @@
  * person was told "sent", the provider had refused or was never called, and
  * nothing anywhere said so. This finds each place that sends one email
  * through getEmailProvider() and checks the same file logs the result.
- * Campaigns are not here: lib/notifications-service.ts records every result
- * in NotificationDelivery instead.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";

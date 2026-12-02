@@ -162,8 +162,7 @@ All variables are documented in `.env.example`. Summary:
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | Signing secret of the webhook endpoint listening to **connected account** events (clients' payments). Needed to take money |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint listening to **platform account** events (billing the clinics) |
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | `mock` (default) or `resend`. Production needs `resend`, or no email is sent (the mock refuses there); `EMAIL_FROM` must be on the verified domain, `mail.deza.ai`. See `docs/operations/email-setup.md` |
-| `SMS_PROVIDER`, `TWILIO_*` | `mock` (default) or `twilio` |
-| `PUSH_PROVIDER`, `WEB_PUSH_*` | `mock` (default) or `webpush` |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push to clients' installed apps (`lib/web-push.ts`). Without all three the app offers no notifications |
 | `STORAGE_PROVIDER`, `S3_*` | `local` (default, writes to `/public/uploads`) or `s3` |
 | `APP_URL` | Used for building absolute links (e.g. Stripe billing portal returns) |
 
@@ -290,12 +289,12 @@ Taking the zoom away is only defensible if nothing needed zooming into, so `test
 
 ## Notification provider architecture
 
-`lib/providers/notifications/{email,sms,push}.ts` are documented, ready-to-implement integration points (Resend, Twilio, Web Push respectively) — each currently throws with instructions if selected without being implemented. Until then, `EMAIL_PROVIDER`/`SMS_PROVIDER`/`PUSH_PROVIDER=mock` (the default) logs the send and records a normal `NotificationDelivery` row, so campaign creation, targeting, and delivery-status UI all work today without any external account.
+Email goes through `lib/providers/notifications` (Resend, or the mock that prints to the console locally and refuses in real production). Push notifications to clients are VAPID web push (`lib/web-push.ts`). SMS is not built.
 
 ## Known limitations
 
 - **Availability engine** works in local server time without per-tenant timezone/DST-aware slot math — acceptable for a single-timezone clinic, worth revisiting for multi-region tenants.
-- **Rate limiting** (`lib/rate-limit.ts`) is in-memory and per-process — fine for one instance, needs a shared store (e.g. Redis) behind a load balancer.
+- **Rate limiting** (`lib/rate-limit.ts`) is stored in Postgres, so every instance shares the same counters; expired rows are swept by the hourly cleanup job.
 - **Platform-admin email uniqueness** is enforced at the application layer, not a DB constraint (the `User` table's unique index is `[tenantId, email]`, and platform admins have `tenantId = null`) — acceptable given platform admins are few and created only by other platform admins.
 - **Stripe integration** is implemented against the SDK but not exercised against a live Stripe account in this environment — verify against a real test-mode account before going live.
 - **Data retention** (`TenantSettings.dataRetentionDays`) is stored and surfaced in settings but no background job currently acts on it.

@@ -25,7 +25,6 @@ vi.mock("@/lib/providers/notifications", () => ({
       return { providerMessageId: "t", status: "SENT" };
     },
   }),
-  getPushProvider: () => ({ send: async () => ({ providerMessageId: "t", status: "SENT" }) }),
 }));
 vi.mock("@/lib/web-push", async (importOriginal) => ({ ...(await importOriginal<object>()), notifyClientQuietly: async () => undefined }));
 vi.mock("@/auth", () => ({ auth: vi.fn(), signIn: vi.fn() }));

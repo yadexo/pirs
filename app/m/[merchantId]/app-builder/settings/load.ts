@@ -7,6 +7,7 @@ import { clinicJoinUrl } from "@/lib/clinic-app-link";
 import { qrSvg } from "@/lib/qr";
 import { countryCodeFrom, countryName, isStripeConfigured } from "@/lib/stripe-connect";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { vapidConfigured } from "@/lib/web-push";
 
 /**
  * Loads only what the open Settings section needs. Everything crossing to the
@@ -139,7 +140,7 @@ export async function loadSettingsSection(db: TenantDb, merchantId: string, sect
         },
         payments: process.env.PAYMENT_PROVIDER === "stripe" ? ("stripe" as const) : ("test" as const),
         email: process.env.EMAIL_PROVIDER === "resend" && process.env.RESEND_API_KEY ? ("resend" as const) : ("not-configured" as const),
-        push: process.env.PUSH_PROVIDER === "webpush" ? ("webpush" as const) : ("not-configured" as const),
+        push: vapidConfigured() ? ("webpush" as const) : ("not-configured" as const),
       };
     }
     case "audit-log": {
