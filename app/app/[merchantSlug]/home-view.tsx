@@ -60,7 +60,7 @@ export function HomeView({
   const router = useRouter();
   const base = useBasePath();
   const timeZone = useClinicTimeZone();
-  const { refresh } = useCart();
+  const { added } = useCart();
   const { toast } = useToast();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [welcomeUp, setWelcomeUp] = React.useState(false);
@@ -71,7 +71,7 @@ export function HomeView({
   const fmtMoney = React.useCallback((cents: number) => money(cents, currency, locale === "nl" ? "nl" : "en"), [currency, locale]);
 
   const add = React.useCallback(
-    async (kind: "SERVICE" | "PRODUCT", id: string, name: string) => {
+    async (kind: "SERVICE" | "PRODUCT", id: string) => {
       setBusy(id);
       const result = await clientAddToCartAction(merchantSlug, kind === "SERVICE" ? "service" : "product", id, 1);
       setBusy(null);
@@ -79,10 +79,10 @@ export function HomeView({
         toast(result.error);
         return;
       }
-      await refresh();
-      toast(tc("addedToCart", { name }));
+      // The cart icon says it, not a toast (cart-context.tsx).
+      await added();
     },
-    [merchantSlug, refresh, toast, tc],
+    [merchantSlug, added, toast],
   );
 
   const openItem = (card: { kind: "SERVICE" | "PRODUCT"; id: string }) =>
@@ -112,7 +112,7 @@ export function HomeView({
                 isMember={summary.isMember}
                 onJoin={() => router.push(`${base}/shop?tab=memberships`)}
                 onOpen={() => openItem(c)}
-                onAdd={c.soldOut || busy === c.id ? undefined : () => void add(c.kind, c.id, c.name)}
+                onAdd={c.soldOut || busy === c.id ? undefined : () => void add(c.kind, c.id)}
               />
             </div>
           ))}
@@ -171,7 +171,7 @@ export function HomeView({
                   </span>
                 </div>
                 <div className="acts">
-                  <Button variant="outline" className="again" loading={busy === b.id} onClick={() => void add(b.kind, b.id, b.name)}>
+                  <Button variant="outline" className="again" loading={busy === b.id} onClick={() => void add(b.kind, b.id)}>
                     {t("buyAgain")}
                   </Button>
                   {/* Side by side when the clinic gave this treatment a page

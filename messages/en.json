@@ -552,6 +552,7 @@
     },
     "cart": {
       "label": "Cart",
+      "labelWithCount": "{count, plural, one {Cart, # item} other {Cart, # items}}",
       "view": "View cart",
       "itemCount": "{count, plural, one {· # item} other {· # items}}",
       "yourCart": "Your cart",
@@ -594,7 +595,6 @@
       "memberships": "Memberships"
     },
     "seeAll": "See all",
-    "addedToCart": "{name} added to cart",
     "home": {
       "welcomeBack": "Welcome back, {name}",
       "directions": "Directions",

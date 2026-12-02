@@ -13,6 +13,7 @@ import { SearchSheet } from "./search-sheet";
 import { CartSheet } from "./cart-sheet";
 import { InAppBookingsProvider } from "@/components/in-app-bookings";
 import { clientCartExtrasAction } from "@/lib/actions/client-app";
+import { cartBadgeText } from "@/lib/cart-badge";
 
 const TABS = [
   { key: "home", icon: "home" },
@@ -138,7 +139,7 @@ function Frame({
     if (!returnedOrder) return;
     setOutsideApp(!isStandalone());
   }, [returnedOrder]);
-  const { count, items, open, openCart, closeCart } = useCart();
+  const { count, items, open, openCart, closeCart, bump } = useCart();
   // What is in the cart, VAT included. Credit and rewards are chosen inside
   // the sheet, so the bar shows the lines rather than a total it cannot know.
   const subtotal = items.reduce((sum, i) => sum + i.unitPriceCents * i.quantity, 0);
@@ -222,9 +223,16 @@ function Frame({
               <button type="button" className="ca-iconbtn" aria-label={t("search")} onClick={() => setSearchOpen(true)}>
                 <Icon name="search" size={26} />
               </button>
-              <button type="button" className="ca-iconbtn" aria-label={t("cart.label")} onClick={openCart}>
+              <button type="button" className="ca-iconbtn" aria-label={count > 0 ? t("cart.labelWithCount", { count }) : t("cart.label")} onClick={openCart}>
                 <Icon name="bag" size={26} />
-                {count > 0 && <span className="ca-cartbadge tabular">{count}</span>}
+                {/* Keyed on each add, so the bounce plays again every time
+                    — this is the "added" feedback, in place of a toast. The
+                    label above carries the real count; this shows 9+. */}
+                {count > 0 && (
+                  <span key={bump} className={cn("ca-cartbadge tabular", bump > 0 && "bump")} aria-hidden="true">
+                    {cartBadgeText(count)}
+                  </span>
+                )}
               </button>
             </div>
           </div>

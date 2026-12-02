@@ -71,7 +71,7 @@ export function ShopView({
 }) {
   const router = useRouter();
   const base = useBasePath();
-  const { refresh } = useCart();
+  const { added } = useCart();
   const t = useTranslations("clientApp.shop");
   const tc = useTranslations("clientApp");
   const tm = useTranslations("clientApp.membership");
@@ -143,11 +143,11 @@ export function ShopView({
         toast(res.error);
         return false;
       }
-      await refresh();
-      toast(tc("addedToCart", { name: card.name }));
+      // The cart icon says it, not a toast (cart-context.tsx).
+      await added();
       return true;
     },
-    [merchantSlug, refresh, toast, tc],
+    [merchantSlug, added, toast],
   );
 
   /**
@@ -582,8 +582,8 @@ export function ShopView({
                   toast(res.error);
                   return;
                 }
-                await refresh();
-                toast(tc("addedToCart", { name: packageDetail.name }));
+                // The cart icon says it, not a toast (cart-context.tsx).
+                await added();
                 setPackageDetail(null);
               }}
             >

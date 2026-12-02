@@ -552,6 +552,7 @@
     },
     "cart": {
       "label": "Winkelmandje",
+      "labelWithCount": "{count, plural, one {Winkelmandje, # item} other {Winkelmandje, # items}}",
       "view": "Bekijk winkelmandje",
       "itemCount": "{count, plural, one {· # item} other {· # items}}",
       "yourCart": "Je winkelmandje",
@@ -594,7 +595,6 @@
       "memberships": "Lidmaatschappen"
     },
     "seeAll": "Zie alles",
-    "addedToCart": "{name} toegevoegd aan winkelmandje",
     "home": {
       "welcomeBack": "Welkom terug, {name}",
       "directions": "Routebeschrijving",
