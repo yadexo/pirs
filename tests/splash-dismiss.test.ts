@@ -38,3 +38,37 @@ describe("the client app layout always renders both halves of the launch screen"
     expect(layoutSource).toMatch(/<SplashDismiss\s*\/>/);
   });
 });
+
+/**
+ * Hiding the launch screen must never take its node out of the page.
+ *
+ * The splash is part of the server-rendered tree React hydrates. On a phone
+ * slow enough that hydration starts after the inline script's 1.5 s timeout
+ * (or after `load`), a removed node was missing when React looked for it and
+ * the whole page failed to hydrate: React error #418 ("HTML"), reproduced by
+ * removing the node before hydration. So both halves only hide it — a class
+ * for the fade, then the `hidden` attribute — and React's tree stays intact.
+ */
+describe("the launch screen is hidden, never removed", () => {
+  const splash = readFileSync("components/client-app/splash.tsx", "utf8");
+  const dismiss = readFileSync("components/client-app/splash-dismiss.tsx", "utf8");
+  const css = readFileSync("app/app/[merchantSlug]/client-app.css", "utf8");
+
+  it("neither the inline script nor the effect removes the node", () => {
+    expect(splash).not.toMatch(/\.remove\(\)/);
+    expect(dismiss).not.toMatch(/\.remove\(\)/);
+  });
+
+  it("both set hidden once the fade is done", () => {
+    expect(splash).toMatch(/el\.hidden = true/);
+    expect(dismiss).toMatch(/el\.hidden = true/);
+  });
+
+  it("hidden really hides it, despite .ca-splash setting display", () => {
+    expect(css).toMatch(/\.ca-splash\[hidden\]\s*\{\s*display: none;?\s*\}/);
+  });
+
+  it("tells React the attributes the script changes are expected to differ", () => {
+    expect(splash).toMatch(/<div id="ca-splash" className="ca-splash" suppressHydrationWarning/);
+  });
+});

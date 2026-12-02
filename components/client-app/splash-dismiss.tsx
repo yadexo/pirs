@@ -41,7 +41,10 @@ export function SplashDismiss() {
     if (!el) return;
     el.classList.add("ca-splash-out");
     const ms = dismissDurationMs(getComputedStyle(document.documentElement).getPropertyValue("--duration-base"));
-    const t = setTimeout(() => el.remove(), ms);
+    // Hidden, never removed: see splash.tsx for why the node has to stay.
+    const t = setTimeout(() => {
+      el.hidden = true;
+    }, ms);
     return () => clearTimeout(t);
   }, []);
   return null;

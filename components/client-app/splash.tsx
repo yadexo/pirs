@@ -26,9 +26,15 @@ export function LaunchImageLinks({ base, version }: { base: string; version: str
  * iOS shows its own static version of this before any of this HTML exists —
  * see app/app/[merchantSlug]/launch-image for those.
  *
- * A plain inline <script>, not a client component: removing the overlay must
+ * A plain inline <script>, not a client component: hiding the overlay must
  * not depend on hydration having finished, because hydration finishing late
  * on a slow phone is exactly the moment this is covering for.
+ *
+ * Hidden, never removed. The overlay is part of the tree React hydrates, and
+ * on exactly that slow phone the script can run first: a node taken out of
+ * the page is one React cannot find, and the whole page fails to hydrate
+ * (React error #418). The class and `hidden` the script sets are the only
+ * difference React sees, hence suppressHydrationWarning on the div.
  */
 export function Splash({
   name,
@@ -50,7 +56,7 @@ export function Splash({
 
   return (
     <>
-      <div id="ca-splash" className="ca-splash" style={{ background: bg }}>
+      <div id="ca-splash" className="ca-splash" suppressHydrationWarning style={{ background: bg }}>
         <div className="ca-splash-mark">
           {logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -77,7 +83,7 @@ export function Splash({
               done = true;
               el.classList.add("ca-splash-out");
               var ms = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--duration-base"), 10) || 220;
-              setTimeout(function(){ el && el.remove(); }, ms);
+              setTimeout(function(){ el.hidden = true; }, ms);
             }
             function afterPaint(fn){ requestAnimationFrame(function(){ requestAnimationFrame(fn); }); }
             if (document.readyState === "complete") afterPaint(hide);
