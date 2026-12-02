@@ -54,10 +54,10 @@ boxes refer to them by id.
 
 ### Cron (§D)
 
-- [ ] **D-1** Add `crons` to `vercel.json` for the four jobs with the schedules in
-      §D.1, deploy, and confirm the first runs in Vercel → Cron.
-- [ ] **D-2** Only then disable the cron-job.org jobs. The jobs are safe to run
-      twice, so the overlap costs nothing; a gap is what to avoid.
+- [ ] **D-1** After upgrading to Vercel Pro, move the ready `crons` block from
+      `docs/operations/vercel-crons.json` into `vercel.json` and deploy (§D.2).
+- [ ] **D-2** As soon as that deployment is Ready, pause the cron-job.org jobs, then
+      confirm one Vercel run of each job (§D.2 steps 4–5).
 - [ ] **D-3** `CRON_SECRET` set in Production. Vercel Cron sends it as
       `Authorization: Bearer <CRON_SECRET>` automatically when the variable exists.
 
@@ -274,22 +274,30 @@ The old `clinic.pirs.io` endpoints: leave enabled until T-10 (`domain-move.md` �
 | `memberships` | grace-period expiry, unpaid sign-ups, deferred price changes | hourly `30 * * * *` | yes (conditional updates) |
 | `domains` | re-checks pending clinic domains with Vercel | hourly `15 * * * *` | yes |
 
-### D.2 Moving from cron-job.org to Vercel Cron (Pro) without a gap or double runs
+### D.2 Moving from cron-job.org to Vercel Cron (Pro) without double runs
 
-1. Add to `vercel.json`:
-   ```json
-   "crons": [
-     { "path": "/api/cron/cleanup",     "schedule": "0 * * * *" },
-     { "path": "/api/cron/marketing",   "schedule": "*/5 * * * *" },
-     { "path": "/api/cron/memberships", "schedule": "30 * * * *" },
-     { "path": "/api/cron/domains",     "schedule": "15 * * * *" }
-   ]
-   ```
-   Vercel calls the path with `Authorization: Bearer $CRON_SECRET` when that variable is set — the route already checks exactly that.
-2. Deploy. Vercel → Project → Cron shows the four jobs and their last run.
-3. Leave cron-job.org running **until** each job has run once from Vercel (watch the logs). Both running for an hour is fine: every job is idempotent (D.1).
-4. Disable the cron-job.org jobs. No gap, because step 3 overlapped them.
-5. Preview deployments do not run `crons`; staging keeps its optional cron-job.org jobs (`staging-setup.md` §5) or none.
+The entries are ready in `docs/operations/vercel-crons.json` and checked against
+`lib/cron/jobs.ts` and §D.1 by `tests/vercel-crons.test.ts`. They stay out of
+`vercel.json` while the project is on Hobby, which refuses any cron more frequent
+than daily and fails the whole deployment with it.
+
+1. Upgrade the Vercel project to Pro. Check `CRON_SECRET` is set for Production
+   (D-3); Vercel sends it as `Authorization: Bearer <CRON_SECRET>`, which is what
+   the route checks.
+2. Copy the `crons` block from `vercel-crons.json` into `vercel.json`, flip the
+   last test in `tests/vercel-crons.test.ts` (it guards against doing this on
+   Hobby), run the gate, commit, push.
+3. Wait until the deployment is **Ready** and Vercel → Settings → Cron Jobs lists
+   the four jobs.
+4. **Right then, pause all four jobs in cron-job.org.** From this moment only
+   Vercel runs them, so no job runs twice. The cost is at most one skipped run
+   (marketing: up to 5 minutes; the hourly ones: under an hour), and every job
+   picks up whatever a skipped run left (D.1).
+5. Within the hour, Vercel → Cron Jobs → each job → View logs shows a 200:
+   marketing first, then `domains` at :15, `memberships` at :30, `cleanup` at :00.
+   If one is missing, resume that job in cron-job.org and investigate.
+6. After a week without trouble, delete the cron-job.org jobs (D-4).
+7. Preview deployments do not run `crons`; staging keeps its optional cron-job.org jobs (`staging-setup.md` §5) or none.
 
 ---
 
