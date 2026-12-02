@@ -1,6 +1,6 @@
 import "server-only";
 import { rawDb } from "@/lib/db";
-import { marketingAudience, sendMarketingCampaign } from "@/lib/marketing";
+import { logMarketingSkip, marketingAudienceForSend, sendMarketingCampaign } from "@/lib/marketing";
 
 /**
  * Sending one stored campaign, wherever it was created from.
@@ -74,6 +74,7 @@ export async function sendCampaignNow(campaignId: string, now: Date = new Date()
 
   const worth = promotionStillWorthAnnouncing(campaign.promotion, now);
   if (!worth.ok) {
+    logMarketingSkip(`cancelled (${worth.reason})`, { clinic: campaign.tenantId, client: campaign.customerProfileId, campaign: campaign.id });
     await rawDb.notificationCampaign.updateMany({
       where: { id: campaign.id },
       data: {
@@ -86,7 +87,7 @@ export async function sendCampaignNow(campaignId: string, now: Date = new Date()
 
   const clinicName = campaign.tenant.branding?.businessName ?? campaign.tenant.name;
 
-  const targets = await marketingAudience(campaign.tenantId, campaign.customerProfileId);
+  const targets = await marketingAudienceForSend(campaign.tenantId, campaign.customerProfileId, campaign.id);
   const result = await sendMarketingCampaign(campaign.tenantId, targets, {
     tenantId: campaign.tenantId,
     campaignId: campaign.id,

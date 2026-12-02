@@ -21,7 +21,7 @@ import { pricingOptionsSchema, toStoredPricingOptions, EMPTY_PRICING } from "@/l
 import { recordPrice } from "@/lib/price-history";
 import { assertTextIsPublishable } from "@/lib/text-check-guard";
 import { sendCampaignNow } from "@/lib/campaign-send";
-import { marketingAudience, marketingWindowFor } from "@/lib/marketing";
+import { logMarketingSkip, marketingAudience, marketingWindowFor } from "@/lib/marketing";
 import { instantFromLocal, isWithinWindow, nextSendableTime } from "@/lib/marketing-window";
 import { arg, args, INVALID_REQUEST, validArgs } from "@/lib/action-args";
 
@@ -853,6 +853,7 @@ export async function savePromotionAction(merchantId: string, id: string | null,
     if (notifyMode !== "none") {
       const maySend = ctx.user.permissions === "ALL" || ctx.user.permissions.includes("messages.send");
       if (!maySend) {
+        logMarketingSkip("staff member may not send messages (messages.send)", { clinic: merchantId, promotion: savedId, staff: ctx.user.id });
         notified = { devices: 0, scheduledFor: null, skippedNoPermission: true };
       } else {
         const already = await rawDb.notificationCampaign.findFirst({

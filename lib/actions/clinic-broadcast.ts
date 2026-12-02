@@ -5,7 +5,7 @@ import { rawDb } from "@/lib/db";
 import { ActionError, requireMerchantAction, runAction, type ActionResult } from "@/lib/merchant-action";
 import { rateLimit } from "@/lib/rate-limit";
 import { vapidConfigured } from "@/lib/web-push";
-import { marketingAudience, sendMarketingCampaign } from "@/lib/marketing";
+import { marketingAudienceForSend, sendMarketingCampaign } from "@/lib/marketing";
 import { describeOutcome } from "@/lib/campaign-send";
 import { arg, args, INVALID_REQUEST, validArgs } from "@/lib/action-args";
 
@@ -71,7 +71,7 @@ export async function sendClinicBroadcastAction(merchantId: string, fd: FormData
     // the daily limit. It used to go straight to every device the clinic had,
     // whatever its owner had chosen and whatever the hour
     // (docs/security/review-2026-11.md, N-1).
-    const audience = await marketingAudience(merchantId);
+    const audience = await marketingAudienceForSend(merchantId, null, null);
     const result = await sendMarketingCampaign(merchantId, audience, {
       tenantId: merchantId,
       // Clinic-relative: lib/web-push.ts adds each device's own prefix.

@@ -1,6 +1,6 @@
 import "server-only";
 import { rawDb } from "@/lib/db";
-import { isWithinWindow, localDayRange, windowFrom, type SendingWindow } from "@/lib/marketing-window";
+import { formatWindowTime, isWithinWindow, localDayRange, windowFrom, type SendingWindow } from "@/lib/marketing-window";
 import { notifyClientQuietly, sendToClient, type PushMessage } from "@/lib/web-push";
 
 /**
@@ -51,6 +51,29 @@ interface SendOptions {
    * still apply either way.
    */
   exemptFromDailyCap?: boolean;
+}
+
+/*
+ * Why a marketing message did not go, one [marketing] line each, so Vercel's
+ * logs can answer "why did this client not get it?" without the database
+ * (tests/integration/marketing-skip-logging.test.ts). Ids only: never a name,
+ * an address or the message itself.
+ */
+type LogFields = Record<string, string | number | null | undefined>;
+function fieldsOf(fields: LogFields): string {
+  return Object.entries(fields)
+    .map(([k, v]) => `${k}=${v ?? "none"}`)
+    .join(" ");
+}
+
+/** One marketing message that was not sent, and why. */
+export function logMarketingSkip(reason: string, fields: LogFields): void {
+  console.info(`[marketing] not sent: ${reason} ${fieldsOf(fields)}`);
+}
+
+/** "09:00-22:00 Europe/Amsterdam", for log lines. */
+export function windowText(window: SendingWindow): string {
+  return `${formatWindowTime(window.startMinutes)}-${formatWindowTime(window.endMinutes)} ${window.timeZone}`;
 }
 
 export interface MarketingRules {
@@ -123,22 +146,42 @@ export async function sendMarketingTo(target: MarketingTarget, options: SendOpti
 
   // The client's own switch comes first: no consent, no message, whatever the
   // clinic scheduled.
-  if (!target.marketingConsent) return { sent: 0, skipped: "no-consent" };
+  const who = { clinic: options.tenantId, client: target.customerProfileId, campaign: options.campaignId };
+  if (!target.marketingConsent) {
+    logMarketingSkip("no-consent (offers and promotions off)", who);
+    return { sent: 0, skipped: "no-consent" };
+  }
 
   // The window is checked at the moment of sending, not when scheduled — a
   // job that runs late must not deliver at 23:00 because 20:55 was fine.
   const rules = options.window && options.dailyLimit !== undefined
     ? { window: options.window, dailyLimit: options.dailyLimit }
     : await marketingRulesFor(options.tenantId);
-  if (!isWithinWindow(now, rules.window)) return { sent: 0, skipped: "quiet-hours" };
+  if (!isWithinWindow(now, rules.window)) {
+    logMarketingSkip("quiet-hours (outside the clinic's sending hours)", { ...who, window: windowText(rules.window) });
+    return { sent: 0, skipped: "quiet-hours" };
+  }
 
   if (!options.exemptFromDailyCap) {
     const sentToday = await sentTodayCount(options.tenantId, target.customerProfileId, now);
-    if (overDailyLimit(sentToday, rules.dailyLimit)) return { sent: 0, skipped: "already-today" };
+    if (overDailyLimit(sentToday, rules.dailyLimit)) {
+      logMarketingSkip("already-today (daily limit reached)", { ...who, sentToday, dailyLimit: rules.dailyLimit });
+      return { sent: 0, skipped: "already-today" };
+    }
   }
 
   const result = await sendToClient(target.userId, options.message);
-  if (result.sent === 0) return { sent: 0, skipped: "no-devices" };
+  if (result.sent === 0) {
+    // Devices that exist but all failed are logged per device by
+    // lib/web-push.ts ("[web-push] send failed"); said here too, so the two
+    // lines can be read together.
+    logMarketingSkip(result.failed > 0 ? "no-devices (every device failed, see [web-push])" : "no-devices (none stored, or all removed)", {
+      ...who,
+      failed: result.failed,
+      removed: result.removed,
+    });
+    return { sent: 0, skipped: "no-devices" };
+  }
 
   await rawDb.notificationDelivery.create({
     data: {
@@ -167,6 +210,51 @@ export async function marketingAudience(tenantId: string, customerProfileId?: st
     take: 5000,
   });
   return profiles.map((p) => ({ customerProfileId: p.id, userId: p.userId, marketingConsent: p.marketingConsent }));
+}
+
+/**
+ * The audience for an actual send, with a log line for everyone left out of
+ * it. `marketingAudience` drops clients without consent, without a device or
+ * with an account that isn't active before any rule runs, so they never reach
+ * the per-client checks in `sendMarketingTo` and would leave no trace at all.
+ */
+export async function marketingAudienceForSend(
+  tenantId: string,
+  customerProfileId: string | null | undefined,
+  campaignId: string | null | undefined,
+): Promise<MarketingTarget[]> {
+  const targets = await marketingAudience(tenantId, customerProfileId);
+  const scope = { tenantId, ...(customerProfileId ? { id: customerProfileId } : {}) };
+
+  if (customerProfileId) {
+    if (targets.length > 0) return targets;
+    // One client: say exactly which rule they fell at.
+    const profile = await rawDb.customerProfile.findFirst({
+      where: scope,
+      select: { marketingConsent: true, user: { select: { status: true, _count: { select: { pushSubscriptions: true } } } } },
+    });
+    const reason = !profile
+      ? "not-in-audience (no such client at this clinic)"
+      : !profile.marketingConsent
+        ? "no-consent (offers and promotions off)"
+        : profile.user?.status !== "ACTIVE"
+          ? `account-not-active (status ${profile.user?.status ?? "none"})`
+          : "no-devices (no device stored for this client)";
+    logMarketingSkip(reason, { clinic: tenantId, client: customerProfileId, campaign: campaignId });
+    return targets;
+  }
+
+  // Everyone: counts, not a line per client.
+  const [total, noConsent, noDevice, notActive] = await Promise.all([
+    rawDb.customerProfile.count({ where: scope }),
+    rawDb.customerProfile.count({ where: { ...scope, marketingConsent: false } }),
+    rawDb.customerProfile.count({ where: { ...scope, marketingConsent: true, user: { status: "ACTIVE", pushSubscriptions: { none: {} } } } }),
+    rawDb.customerProfile.count({ where: { ...scope, marketingConsent: true, user: { status: { not: "ACTIVE" } } } }),
+  ]);
+  console.info(
+    `[marketing] audience ${fieldsOf({ clinic: tenantId, campaign: campaignId, clients: total, reachable: targets.length, "no-consent": noConsent, "no-devices": noDevice, "account-not-active": notActive })}`,
+  );
+  return targets;
 }
 
 export interface CampaignSendResult {

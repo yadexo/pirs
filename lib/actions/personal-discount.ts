@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { rawDb } from "@/lib/db";
 import { ActionError, requireMerchantAction, runAction, type ActionResult } from "@/lib/merchant-action";
-import { marketingAudience, marketingWindowFor, sendMarketingCampaign } from "@/lib/marketing";
+import { logMarketingSkip, marketingAudienceForSend, marketingWindowFor, sendMarketingCampaign, windowText } from "@/lib/marketing";
 import { isWithinWindow, nextSendableTime } from "@/lib/marketing-window";
 import { vapidConfigured } from "@/lib/web-push";
 import { arg, args, INVALID_REQUEST, validArgs } from "@/lib/action-args";
@@ -66,7 +66,10 @@ export async function givePersonalDiscountAction(merchantId: string, input: z.in
     await ctx.audit("promotion.personal", "Promotion", promotion.id, { customerProfileId: client.id, percent: data.percent, days: data.days });
     revalidatePath(`/m/${merchantId}/clients`);
 
-    if (!data.notify || !vapidConfigured()) return { promotionId: promotion.id, notified: 0, heldUntil: null };
+    if (!data.notify || !vapidConfigured()) {
+      logMarketingSkip(data.notify ? "push not set up (VAPID keys missing)" : "clinic chose not to notify", { clinic: merchantId, client: client.id, promotion: promotion.id });
+      return { promotionId: promotion.id, notified: 0, heldUntil: null };
+    }
 
     // Held rather than dropped when the window is shut: the row keeps this
     // moment, and the job sends it when the hours allow.
@@ -97,10 +100,12 @@ export async function givePersonalDiscountAction(merchantId: string, input: z.in
 
     if (closed) {
       // Told from the current window, so the clinic knows when to expect it.
-      return { promotionId: promotion.id, notified: 0, heldUntil: nextSendableTime(now, window).toISOString() };
+      const heldUntil = nextSendableTime(now, window).toISOString();
+      logMarketingSkip("held for sending hours", { clinic: merchantId, client: client.id, campaign: campaign.id, window: windowText(window), until: heldUntil });
+      return { promotionId: promotion.id, notified: 0, heldUntil };
     }
 
-    const targets = await marketingAudience(merchantId, client.id);
+    const targets = await marketingAudienceForSend(merchantId, client.id, campaign.id);
     const result = await sendMarketingCampaign(merchantId, targets, {
       tenantId: merchantId,
       campaignId: campaign.id,

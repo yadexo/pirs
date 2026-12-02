@@ -1,7 +1,7 @@
 import "server-only";
 import { rawDb } from "@/lib/db";
 import { birthdayMinutes, formatWindowTime, isWithinWindow, localDayAndMonth, localYear, minutesOfDay, windowFrom } from "@/lib/marketing-window";
-import { marketingWindowFor, sendMarketingTo } from "@/lib/marketing";
+import { logMarketingSkip, marketingWindowFor, sendMarketingTo, windowText } from "@/lib/marketing";
 import { sendCampaignNow } from "@/lib/campaign-send";
 
 /**
@@ -65,6 +65,7 @@ async function sendDueCampaigns(now: Date): Promise<{ campaigns: number; devices
     // campaign does not.
     if (campaign.marketing && !isWithinWindow(now, await marketingWindowFor(campaign.tenantId))) {
       const window = await marketingWindowFor(campaign.tenantId);
+      logMarketingSkip("held for sending hours", { clinic: campaign.tenantId, client: campaign.customerProfileId, campaign: campaign.id, window: windowText(window) });
       // Say so on the campaign itself: a clinic watching a scheduled message
       // sit there deserves to know it is waiting, not broken.
       await rawDb.notificationCampaign.updateMany({
@@ -184,6 +185,7 @@ async function sendBirthdayGreetings(now: Date): Promise<{ greetings: number; de
         });
       } catch {
         // Unique violation: another run got there first this year.
+        logMarketingSkip("birthday already greeted this year", { clinic: clinic.tenantId, client: client.id, year });
         continue;
       }
 
