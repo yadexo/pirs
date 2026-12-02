@@ -61,6 +61,6 @@ describe("checking with the server", () => {
     expect(hook).toMatch(/post\("check"/);
     expect(hook).toMatch(/stateAfterCheck\(/);
     expect(hook).toMatch(/t\("reconnect"\)/);
-    for (const messages of [nl, en]) expect((messages.clientApp.notifications as Record<string, string>).reconnect).toBeTruthy();
+    for (const messages of [nl, en]) expect((messages.clientApp.notifications as unknown as Record<string, string>).reconnect).toBeTruthy();
   });
 });

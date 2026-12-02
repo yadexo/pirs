@@ -65,7 +65,7 @@ describe("the question in the app", () => {
 
   it("is written in Dutch and English", () => {
     for (const messages of [nl, en]) {
-      const n = messages.clientApp.notifications as Record<string, string>;
+      const n = messages.clientApp.notifications as unknown as Record<string, string>;
       for (const key of ["offersTitle", "offersBody", "offersYes", "offersNotNow"]) expect(n[key], key).toBeTruthy();
       expect(n.offersBody).toContain("{name}");
     }

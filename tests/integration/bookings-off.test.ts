@@ -25,6 +25,7 @@ vi.mock("@/lib/rbac", () => rbacMocks);
 const clientApp = await import("@/lib/actions/client-app");
 const { updateAppointmentStatusAction } = await import("@/lib/actions/appointments");
 const { BOOKINGS_OFF } = await import("@/lib/in-app-bookings");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 const ZONE = "Europe/Amsterdam";
 
@@ -81,20 +82,20 @@ describe("booking actions with in-app bookings off", () => {
   });
 
   it("refuses booking options and slots", async () => {
-    expect(await clientApp.getBookingOptionsForServiceAction(serviceId)).toEqual({ error: BOOKINGS_OFF });
-    expect(await clientApp.getClientSlotsAction(staffProfileId, locationId, 60, day)).toEqual({ error: BOOKINGS_OFF });
+    expect(await clientApp.getBookingOptionsForServiceAction(serviceId)).toEqual({ error: clientErrorIn("nl", "bookingsOff") });
+    expect(await clientApp.getClientSlotsAction(staffProfileId, locationId, 60, day)).toEqual({ error: clientErrorIn("nl", "bookingsOff") });
   });
 
   it("refuses a booking and a reschedule, and writes nothing", async () => {
     const before = await count();
-    expect(await clientApp.clientBookAction(slug, { serviceId, staffProfileId, locationId, startAtIso: tenAm() })).toEqual({ error: BOOKINGS_OFF });
-    expect(await clientApp.clientBookAction(slug, { serviceId, staffProfileId, locationId, startAtIso: tenAm(), appointmentId })).toEqual({ error: BOOKINGS_OFF });
+    expect(await clientApp.clientBookAction(slug, { serviceId, staffProfileId, locationId, startAtIso: tenAm() })).toEqual({ error: clientErrorIn("nl", "bookingsOff") });
+    expect(await clientApp.clientBookAction(slug, { serviceId, staffProfileId, locationId, startAtIso: tenAm(), appointmentId })).toEqual({ error: clientErrorIn("nl", "bookingsOff") });
     expect(await count()).toBe(before);
     expect((await appointmentRow()).startAt.toISOString()).toBe(instantAt(ZONE, day, 14 * 60)!.toISOString());
   });
 
   it("refuses a cancellation, and the appointment stays as it was", async () => {
-    expect(await clientApp.clientCancelAppointmentAction(slug, appointmentId)).toEqual({ error: BOOKINGS_OFF });
+    expect(await clientApp.clientCancelAppointmentAction(slug, appointmentId)).toEqual({ error: clientErrorIn("nl", "bookingsOff") });
     expect((await appointmentRow()).status).toBe("REQUESTED");
   });
 

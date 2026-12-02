@@ -18,6 +18,7 @@ vi.mock("@/client-auth", () => clientAuthMock);
 
 const clientApp = await import("@/lib/actions/client-app");
 const { searchCatalogAction } = await import("@/lib/actions/client-catalog");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 /** Calls an action with whatever it is handed, the way a hand-made request does. */
 const call = (action: (...a: never[]) => unknown, ...given: unknown[]) => (action as (...a: unknown[]) => Promise<unknown>)(...given);
@@ -120,8 +121,8 @@ describe("client actions refuse what the app would never send", () => {
     expect(await call(clientApp.clientCheckoutAction, slug, null, { useCredit: true, totalCents: 0 })).toEqual({ error: INVALID_REQUEST });
     expect(await call(clientApp.clientCheckoutAction, slug, { id: "x" }, {})).toEqual({ error: INVALID_REQUEST });
     // A well-formed call gets past the check and fails for an honest reason.
-    expect(await clientApp.clientCheckoutAction(slug, null, {})).toEqual({ error: "Your cart is empty." });
-    expect(await clientApp.clientCheckoutAction(slug, null)).toEqual({ error: "Your cart is empty." });
+    expect(await clientApp.clientCheckoutAction(slug, null, {})).toEqual({ error: clientErrorIn("nl", "cartEmpty") });
+    expect(await clientApp.clientCheckoutAction(slug, null)).toEqual({ error: clientErrorIn("nl", "cartEmpty") });
   });
 
   it("giving sessions needs a whole, positive number of them", async () => {

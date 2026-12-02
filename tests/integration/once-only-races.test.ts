@@ -27,6 +27,7 @@ const rbacMocks = vi.hoisted(() => ({
 vi.mock("@/lib/rbac", () => rbacMocks);
 
 const clientApp = await import("@/lib/actions/client-app");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 describe("once-only claims under simultaneous requests", () => {
   const stamp = Date.now();
@@ -65,7 +66,7 @@ describe("once-only claims under simultaneous requests", () => {
       const client = await makeClient("referrer");
       const results = await together(client, 20, () => clientApp.clientReferralAction(slug));
       expect(results.filter((r) => "ok" in r)).toHaveLength(1);
-      expect(results.filter((r) => "error" in r).every((r) => "error" in r && /already claimed/.test(r.error))).toBe(true);
+      expect(results.filter((r) => "error" in r).every((r) => "error" in r && r.error === clientErrorIn("nl", "referralClaimed"))).toBe(true);
       expect(await rawDb.loyaltyTransaction.count({ where: { customerProfileId: client.profileId, reason: "Referral shared" } })).toBe(1);
       expect((await rawDb.customerProfile.findUniqueOrThrow({ where: { id: client.profileId } })).loyaltyPointsBalance).toBe(100);
     });
@@ -91,7 +92,7 @@ describe("once-only claims under simultaneous requests", () => {
       const client = await makeClient("joiner");
       const results = await together(client, 10, () => clientApp.clientJoinPlanAction(slug, plan.id));
       expect(results.filter((r) => "ok" in r)).toHaveLength(1);
-      expect(results.filter((r) => "error" in r).every((r) => "error" in r && /already have/.test(r.error))).toBe(true);
+      expect(results.filter((r) => "error" in r).every((r) => "error" in r && r.error === clientErrorIn("nl", "alreadyMember"))).toBe(true);
       const memberships = await rawDb.customerMembership.findMany({ where: { customerProfileId: client.profileId } });
       expect(memberships).toHaveLength(1);
       // The plan's included credit is granted once, with the one membership.
@@ -129,7 +130,7 @@ describe("once-only claims under simultaneous requests", () => {
       // The others are told plainly, and hold nothing.
       const refused = results.filter((r) => "error" in r);
       expect(refused.length).toBeGreaterThanOrEqual(1);
-      expect(refused.every((r) => "error" in r && /offer has just been used|cart/i.test(r.error))).toBe(true);
+      expect(refused.every((r) => "error" in r && (["offerTaken", "cartRefused", "cartFull", "cartEmpty", "cartInvalid"] as const).some((k) => r.error === clientErrorIn("nl", k)))).toBe(true);
     });
 
     it("a failed order gives its reserved use back", async () => {
@@ -167,7 +168,7 @@ describe("once-only claims under simultaneous requests", () => {
       const clients = await Promise.all(Array.from({ length: 8 }, (_, n) => makeClient(`booker${n}`)));
       const results = await Promise.all(clients.map((c) => as(c, () => clientApp.clientBookAction(slug, slot))));
       expect(results.filter((r) => "ok" in r)).toHaveLength(1);
-      expect(results.filter((r) => "error" in r).every((r) => "error" in r && /just taken/.test(r.error))).toBe(true);
+      expect(results.filter((r) => "error" in r).every((r) => "error" in r && r.error === clientErrorIn("nl", "slotTaken"))).toBe(true);
       const held = await rawDb.appointment.count({ where: { staffProfileId: slot.staffProfileId, startAt: new Date(slot.startAtIso), status: { in: ["REQUESTED", "CONFIRMED"] } } });
       expect(held).toBe(1);
     });

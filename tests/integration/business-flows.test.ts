@@ -14,6 +14,7 @@ vi.mock("@/lib/rbac", () => rbacMocks);
 
 const { clientCheckoutAction, clientJoinPlanAction } = await import("@/lib/actions/client-app");
 const { getAvailableSlots } = await import("@/lib/availability");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 describe("business-critical workflows", () => {
   let tenantId: string;
@@ -196,7 +197,7 @@ describe("business-critical workflows", () => {
 
     it("rejects checkout on an empty basket", async () => {
       await clearOpenBaskets();
-      expect(await clientCheckoutAction("test-tenant", null)).toEqual({ error: "Your cart is empty." });
+      expect(await clientCheckoutAction("test-tenant", null)).toEqual({ error: clientErrorIn("nl", "cartEmpty") });
     });
   });
 
@@ -257,7 +258,7 @@ describe("business-critical workflows", () => {
       });
 
       await openBasketWithService();
-      expect(await clientCheckoutAction("test-tenant", expensiveReward.id)).toEqual({ error: "Not enough points for that reward." });
+      expect(await clientCheckoutAction("test-tenant", expensiveReward.id)).toEqual({ error: clientErrorIn("nl", "notEnoughPoints") });
 
       await clearOpenBaskets();
     });
@@ -291,7 +292,7 @@ describe("business-critical workflows", () => {
           data: { tenantId, customerProfileId, membershipPlanId, status: "ACTIVE", currentPeriodEnd: new Date(Date.now() + 30 * 86400000) },
         });
       }
-      expect(await clientJoinPlanAction("test-tenant", membershipPlanId)).toMatchObject({ error: expect.stringMatching(/already have an active membership/i) });
+      expect(await clientJoinPlanAction("test-tenant", membershipPlanId)).toMatchObject({ error: clientErrorIn("nl", "alreadyMember") });
     });
   });
 

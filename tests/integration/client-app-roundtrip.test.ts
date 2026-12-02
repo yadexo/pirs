@@ -35,6 +35,7 @@ const {
 } = await import("@/lib/actions/client-app");
 const { getRewardsData } = await import("@/lib/client-app-data");
 const { recordVisit } = await import("@/lib/check-in");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 describe("client app -> clinic portal round trip", () => {
   let tenantId: string;
@@ -198,7 +199,7 @@ describe("client app -> clinic portal round trip", () => {
       locationId,
       startAtIso: taken!.startAt.toISOString(),
     });
-    expect(result).toEqual({ error: "That time was just taken. Please pick another." });
+    expect(result).toEqual({ error: clientErrorIn("nl", "slotTaken") });
   });
 
   it("honours the clinic's cancellation window", async () => {
@@ -271,7 +272,7 @@ describe("client app -> clinic portal round trip", () => {
 
   it("empties the basket after checkout so the next visit starts clean", async () => {
     expect(await clientCartAction()).toMatchObject({ count: 0 });
-    expect(await clientCheckoutAction(SLUG, null)).toEqual({ error: "Your cart is empty." });
+    expect(await clientCheckoutAction(SLUG, null)).toEqual({ error: clientErrorIn("nl", "cartEmpty") });
   });
 
   // Visits are recorded by the clinic scanning the client (lib/actions/check-in.ts),
@@ -362,7 +363,7 @@ describe("client app -> clinic portal round trip", () => {
 
     const before = (await db.customerProfile.findFirst({ where: { id: customerProfileId } }))!.loyaltyPointsBalance;
     expect(await clientReviewAction(SLUG)).toEqual({ ok: true, points: 80 });
-    expect(await clientReviewAction(SLUG)).toMatchObject({ error: expect.stringMatching(/already claimed/) });
+    expect(await clientReviewAction(SLUG)).toMatchObject({ error: clientErrorIn("nl", "reviewClaimed") });
     expect((await db.customerProfile.findFirst({ where: { id: customerProfileId } }))!.loyaltyPointsBalance).toBe(before + 80);
   });
 });

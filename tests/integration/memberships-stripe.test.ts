@@ -24,6 +24,7 @@ const { clientJoinPlanAction, clientCancelPlanAction } = await import("@/lib/act
 const { handleStripeEvent } = await import("@/lib/stripe-webhook");
 const { CRON_JOBS } = await import("@/lib/cron/jobs");
 const { PAST_DUE_GRACE_MS } = await import("@/lib/membership-status");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 /**
  * Memberships as Stripe subscriptions on the clinic's own account.
@@ -289,7 +290,7 @@ describe("joining a membership plan", () => {
   it("refuses a second membership while one is waiting for its first payment", async () => {
     await join();
     const again = await clientJoinPlanAction(SLUG, planId);
-    expect(again).toMatchObject({ error: expect.stringMatching(/waiting for its first payment/i) });
+    expect(again).toMatchObject({ error: clientErrorIn("nl", "alreadyMemberPending") });
     expect(await rawDb.customerMembership.count({ where: { tenantId: clinic } })).toBe(1);
   });
 
@@ -300,7 +301,7 @@ describe("joining a membership plan", () => {
     // The slot has to be free for them to try again.
     const rows = await rawDb.customerMembership.findMany({ where: { tenantId: clinic } });
     expect(rows.every((m) => m.status === "CANCELLED")).toBe(true);
-    expect(await clientJoinPlanAction(SLUG, planId)).not.toMatchObject({ error: expect.stringMatching(/already/i) });
+    expect(await clientJoinPlanAction(SLUG, planId)).not.toMatchObject({ error: expect.stringMatching(/al een/i) });
   });
 
   it("cancels on the clinic's own account", async () => {
@@ -329,7 +330,7 @@ describe("joining a membership plan", () => {
   it("refuses to join at a clinic that can't take payments", async () => {
     await rawDb.tenant.update({ where: { id: clinic }, data: { stripeChargesEnabled: false, stripeStatus: "PENDING_VERIFICATION" } });
     try {
-      expect(await clientJoinPlanAction(SLUG, planId)).toMatchObject({ error: expect.stringMatching(/verified|can't take card payments/i) });
+      expect(await clientJoinPlanAction(SLUG, planId)).toMatchObject({ error: clientErrorIn("nl", "paymentsBlocked") });
       expect(await rawDb.customerMembership.count({ where: { tenantId: clinic } })).toBe(0);
     } finally {
       await rawDb.tenant.update({ where: { id: clinic }, data: { stripeChargesEnabled: true, stripeStatus: "ACTIVE" } });

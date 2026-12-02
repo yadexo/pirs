@@ -24,6 +24,7 @@ vi.mock("@/lib/stripe-payments", async (importOriginal) => {
 const clientApp = await import("@/lib/actions/client-app");
 const { refundOrderAction } = await import("@/lib/actions/refund-order");
 const { handleStripeEvent, alreadyProcessed } = await import("@/lib/stripe-webhook");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 describe("client payments on the clinic's Stripe account", () => {
   const stamp = Date.now();
@@ -199,7 +200,7 @@ describe("client payments on the clinic's Stripe account", () => {
     await rawDb.tenant.update({ where: { id: clinic }, data: { stripeStatus: "PENDING_VERIFICATION", stripeChargesEnabled: false } });
     await addToCart();
     const res = await clientApp.clientCheckoutAction(`pay-${stamp}`, null);
-    expect(res).toMatchObject({ error: expect.stringMatching(/still being verified|can't take card payments/) });
+    expect(res).toMatchObject({ error: clientErrorIn("nl", "paymentsBlocked") });
     expect(stripeMock.create).not.toHaveBeenCalled();
     // Nothing was written: no pending order, no reserved stock.
     expect(await rawDb.order.count({ where: { tenantId: clinic, status: "PENDING" } })).toBe(0);

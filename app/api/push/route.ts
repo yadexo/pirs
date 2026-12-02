@@ -6,6 +6,7 @@ import { rawDb } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { notifyClientQuietly, sendToClient, vapidConfigured, vapidPublicKey } from "@/lib/web-push";
 import { recordPromptEvent } from "@/lib/notification-prompt-data";
+import { clientPushText } from "@/lib/client-errors";
 
 /**
  * The client app's own push endpoint: subscribe, unsubscribe, send yourself a
@@ -67,12 +68,14 @@ function requestOrigin(req: Request): string {
 
 export const POST = withAuthErrors(async (req: Request) => {
   const { db, user } = await requireCustomerContext();
+  // Everything said here, to the app and on the device, in the client's language.
+  const t = await clientPushText(user.id);
   if (!vapidConfigured()) {
-    return NextResponse.json({ error: "Push notifications aren't set up on this platform yet." }, { status: 501 });
+    return NextResponse.json({ error: t("notConfigured") }, { status: 501 });
   }
 
   const parsed = body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "That request didn't make sense." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: t("badRequest") }, { status: 400 });
   const input = parsed.data;
 
   if (input.action === "unsubscribe") {
@@ -86,7 +89,7 @@ export const POST = withAuthErrors(async (req: Request) => {
     // so it has its own, roomier allowance. Over it, the app keeps showing
     // what the browser says (stateAfterCheck(null)).
     if (!(await rateLimit(`push:check:${user.id}`, 120, 60 * 60 * 1000)).ok) {
-      return NextResponse.json({ error: "Too many checks. Try again in a while." }, { status: 429 });
+      return NextResponse.json({ error: t("tooManyChecks") }, { status: 429 });
     }
     // Scoped to this client like everything here: another client's device
     // reads as "not stored", which tells them nothing.
@@ -105,8 +108,8 @@ export const POST = withAuthErrors(async (req: Request) => {
     return NextResponse.json(
       {
         error: test
-          ? `That's ${TESTS_PER_WINDOW} tests in ${TEST_WINDOW_MS / 60000} minutes. Wait a couple of minutes and try again.`
-          : "That's a lot of tries in one hour. Give it a minute.",
+          ? t("tooManyTests", { count: TESTS_PER_WINDOW, minutes: TEST_WINDOW_MS / 60000 })
+          : t("tooManyTries"),
       },
       { status: 429 },
     );
@@ -115,7 +118,7 @@ export const POST = withAuthErrors(async (req: Request) => {
   if (input.action === "test") {
     const devices = await rawDb.pushSubscription.count({ where: { userId: user.id } });
     if (devices === 0) {
-      return NextResponse.json({ error: "This device isn't subscribed. Turn notifications off and on again." }, { status: 409 });
+      return NextResponse.json({ error: t("notSubscribed") }, { status: 409 });
     }
 
     // Sent before replying, so the answer reports what actually happened —
@@ -123,15 +126,15 @@ export const POST = withAuthErrors(async (req: Request) => {
     // wait three seconds, for testing a locked phone, which made every
     // other kind of test feel broken.
     const result = await sendToClient(user.id, {
-      title: "Notifications are on",
-      body: "This is what a message from your clinic will look like.",
+      title: t("testTitle"),
+      body: t("testBody"),
       tag: "test",
     });
     if (result.sent === 0) {
-      return NextResponse.json({ error: "No device could be reached. Turn notifications off and on again." }, { status: 502 });
+      return NextResponse.json({ error: t("noDevice") }, { status: 502 });
     }
 
-    return NextResponse.json({ ok: true, message: `Sent to ${result.sent} ${result.sent === 1 ? "device" : "devices"}.`, ...result });
+    return NextResponse.json({ ok: true, message: t("sent", { count: result.sent }), ...result });
   }
 
   // The endpoint identifies the device, so re-subscribing the same one moves
@@ -211,8 +214,8 @@ export const POST = withAuthErrors(async (req: Request) => {
   // Confirms on the device itself that it works — and iOS wants the first
   // notification soon after permission is granted.
   await notifyClientQuietly(user.id, {
-    title: "Notifications are on",
-    body: "You'll hear from your clinic here.",
+    title: t("welcomeTitle"),
+    body: t("welcomeBody"),
     tag: "welcome",
   });
   return NextResponse.json({ ok: true });

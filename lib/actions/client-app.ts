@@ -7,7 +7,7 @@ import { rawDb } from "@/lib/db";
 import { getAvailableSlots } from "@/lib/availability";
 import { bookingProblem, holdSlot, SLOT_TAKEN } from "@/lib/booking-rules";
 import { clinicZone } from "@/lib/clinic-zone";
-import { BOOKINGS_OFF, inAppBookingsOn } from "@/lib/in-app-bookings";
+import { inAppBookingsOn } from "@/lib/in-app-bookings";
 import { addCalendarMonths, addDays, todayIn } from "@/lib/clinic-time";
 import { lockRow, LOCKED_CLAIM } from "@/lib/row-lock";
 import type { TenantDb } from "@/lib/tenant-db";
@@ -27,7 +27,7 @@ import { memberCandidatesFor, resolveDiscount } from "@/lib/discounts";
 import { MEMBERSHIP_HOLDS_SLOT } from "@/lib/membership-status";
 import { adjustAccountCredit, availableCredit, creditToApply, InsufficientCreditError } from "@/lib/account-credit";
 import { computeVatCents } from "@/lib/checkout-calculations";
-import { canGiveSessions } from "@/lib/package-pricing";
+import { canGiveSessions, type TransferRefusal } from "@/lib/package-pricing";
 import { notifySessionsReceived } from "@/lib/client-notifications";
 import {
   cancelMembershipSubscription,
@@ -48,6 +48,16 @@ import { accountClosedEmail } from "@/lib/emails/templates";
 import { senderFor } from "@/lib/emails/sender";
 import { logEmailSend } from "@/lib/emails/send-log";
 import { getEmailProvider } from "@/lib/providers/notifications";
+import { clientError, clientErrorText, type ClientErrorKey } from "@/lib/client-errors";
+
+/** Why sessions can not be given, in the client's words. */
+const GIVE_REFUSAL: Record<Extract<TransferRefusal, { ok: false }>["reason"], ClientErrorKey> = {
+  "not-transferable": "giveNotTransferable",
+  expired: "giveExpired",
+  "none-left": "giveNoneLeft",
+  "too-many": "giveTooMany",
+  self: "giveSelf",
+};
 
 /**
  * Every mutating action the client app can perform.
@@ -68,7 +78,7 @@ function revalidateClient(slug: string) {
 export async function getBookingOptionsForServiceAction(serviceId: string) {
   if (!validArgs(args([arg.id]), [serviceId])) throw new InvalidActionArgsError();
   const { db, user } = await requireCustomerContext();
-  if (!(await inAppBookingsOn(user.tenantId!))) return { error: BOOKINGS_OFF };
+  if (!(await inAppBookingsOn(user.tenantId!))) return clientError(user.id, "bookingsOff");
 
   const [service, staff, locations] = await Promise.all([
     db.service.findFirst({ where: { id: serviceId, active: true } }),
@@ -101,7 +111,7 @@ export async function getClientSlotsAction(
 ): Promise<string[] | { error: string }> {
   if (!validArgs(args([arg.id, arg.id, arg.int(5, 600), arg.day]), [staffProfileId, locationId, durationMinutes, day])) throw new InvalidActionArgsError();
   const { db, user } = await requireCustomerContext();
-  if (!(await inAppBookingsOn(user.tenantId!))) return { error: BOOKINGS_OFF };
+  if (!(await inAppBookingsOn(user.tenantId!))) return clientError(user.id, "bookingsOff");
   const slots = await getAvailableSlots(db, {
     staffProfileId,
     locationId,
@@ -143,11 +153,11 @@ export async function clientBookAction(
 ): Promise<BookResult> {
   if (!validArgs(args([arg.slug, bookSchema]), [slug, input])) return { error: INVALID_REQUEST };
   const { db, user } = await requireCustomerContext();
-  if (!(await inAppBookingsOn(user.tenantId!))) return { error: BOOKINGS_OFF };
+  if (!(await inAppBookingsOn(user.tenantId!))) return clientError(user.id, "bookingsOff");
   const customerProfileId = user.customerProfileId!;
 
   const service = await db.service.findFirst({ where: { id: input.serviceId, active: true } });
-  if (!service) return { error: "That treatment is no longer available." };
+  if (!service) return clientError(user.id, "treatmentUnavailable");
 
   const startAt = new Date(input.startAtIso);
   const endAt = new Date(startAt.getTime() + service.durationMinutes * 60000);
@@ -161,8 +171,8 @@ export async function clientBookAction(
         select: { id: true, serviceId: true },
       })
     : null;
-  if (input.appointmentId && !existing) return { error: "Appointment not found." };
-  if (existing && existing.serviceId !== service.id) return { error: "Appointment not found." };
+  if (input.appointmentId && !existing) return clientError(user.id, "appointmentNotFound");
+  if (existing && existing.serviceId !== service.id) return clientError(user.id, "appointmentNotFound");
 
   // The same rules for a new booking and a moved one, checked at commit time.
   const problem = await bookingProblem(db, {
@@ -173,7 +183,7 @@ export async function clientBookAction(
     startAt,
     excludeAppointmentId: existing?.id,
   });
-  if (problem) return { error: problem };
+  if (problem) return clientError(user.id, problem === SLOT_TAKEN ? "slotTaken" : "chooseAgain");
 
   if (existing) {
     // Scoped by the row found and its owner, never by what was sent. The
@@ -185,7 +195,7 @@ export async function clientBookAction(
         data: { startAt, endAt, staffProfileId: input.staffProfileId, locationId: input.locationId },
       }),
     );
-    if (!moved) return { error: SLOT_TAKEN };
+    if (!moved) return clientError(user.id, "slotTaken");
   } else {
     const settings = await db.tenantSettings.findFirst({ where: {} });
     const depositCents = bookingDepositCents(settings, service.priceCents);
@@ -237,7 +247,7 @@ export async function clientBookAction(
         });
         return { order, appointment };
       });
-      if (!held) return { error: SLOT_TAKEN };
+      if (!held) return clientError(user.id, "slotTaken");
       const { order, appointment } = held;
       try {
         const charge = await createDirectCharge({
@@ -274,7 +284,7 @@ export async function clientBookAction(
       } catch (err) {
         console.error("[booking] could not start the deposit payment:", err instanceof Error ? err.message : err);
         await releaseFailedOrder(db, order.id, "the deposit could not be started");
-        return { error: "We couldn't start the deposit payment. Please try again." };
+        return clientError(user.id, "depositStartFailed");
       }
     }
 
@@ -292,7 +302,7 @@ export async function clientBookAction(
         } as never,
       }),
     );
-    if (!booked) return { error: SLOT_TAKEN };
+    if (!booked) return clientError(user.id, "slotTaken");
   }
 
   await recordActivity(db, {
@@ -307,17 +317,17 @@ export async function clientBookAction(
 export async function clientCancelAppointmentAction(slug: string, appointmentId: string): Promise<{ error: string } | { ok: true }> {
   if (!validArgs(args([arg.slug, arg.id]), [slug, appointmentId])) return { error: INVALID_REQUEST };
   const { db, user } = await requireCustomerContext();
-  if (!(await inAppBookingsOn(user.tenantId!))) return { error: BOOKINGS_OFF };
+  if (!(await inAppBookingsOn(user.tenantId!))) return clientError(user.id, "bookingsOff");
 
   const appt = await db.appointment.findFirst({
     where: { id: appointmentId, customerProfileId: user.customerProfileId! },
   });
-  if (!appt) return { error: "Appointment not found." };
+  if (!appt) return clientError(user.id, "appointmentNotFound");
 
   const settings = await db.tenantSettings.findFirst({ where: {} });
   const noticeHours = settings?.appointmentCancellationHours ?? 24;
   const hoursUntil = (appt.startAt.getTime() - Date.now()) / 3_600_000;
-  if (hoursUntil < noticeHours) return { error: `Cancellations need ${noticeHours} hours notice. Please call the clinic.` };
+  if (hoursUntil < noticeHours) return clientError(user.id, "cancelNotice", { hours: noticeHours });
 
   await db.appointment.updateMany({
     where: { id: appt.id, customerProfileId: user.customerProfileId! },
@@ -337,8 +347,6 @@ export async function clientCancelAppointmentAction(slug: string, appointmentId:
  * One answer for every malformed request. The app never sends one, so whoever
  * gets this is not using the app and is owed no hint about which part was wrong.
  */
-const CART_REFUSED = "That can't be added to your cart.";
-const CART_FULL = `You can have up to ${MAX_CART_QUANTITY} of one item in your cart.`;
 
 export async function clientAddToCartAction(
   slug: string,
@@ -346,14 +354,14 @@ export async function clientAddToCartAction(
   id: string,
   qty: number,
 ): Promise<{ error: string } | { ok: true }> {
-  if (!validArgs(args([arg.slug, z.enum(["product", "service", "package"]), arg.id, z.number()]), [slug, kind, id, qty])) return { error: CART_REFUSED };
+  if (!validArgs(args([arg.slug, z.enum(["product", "service", "package"]), arg.id, z.number()]), [slug, kind, id, qty])) return { error: INVALID_REQUEST };
   const { db, user } = await requireCustomerContext();
 
   // The signature above is a wish. What arrives is whatever the browser sent,
   // so every argument is checked before it is used — a quantity of minus one
   // used to subtract its price from the rest of the basket (lib/cart-quantity.ts).
   const quantity = addableQuantity(qty);
-  if (quantity === null) return { error: CART_REFUSED };
+  if (quantity === null) return clientError(user.id, "cartRefused");
   qty = quantity;
 
   const basket =
@@ -364,9 +372,9 @@ export async function clientAddToCartAction(
     // A session package: one price for a fixed number of sessions. The sessions
     // themselves are created when the order is paid, not here.
     const pkg = await db.package.findFirst({ where: { id, active: true, archivedAt: null } });
-    if (!pkg) return { error: "That package is no longer available." };
+    if (!pkg) return clientError(user.id, "packageUnavailable");
     const line = await db.basketItem.findFirst({ where: { basketId: basket.id, packageId: id } });
-    if (line && line.quantity + qty > MAX_CART_QUANTITY) return { error: CART_FULL };
+    if (line && line.quantity + qty > MAX_CART_QUANTITY) return clientError(user.id, "cartFull", { max: MAX_CART_QUANTITY });
     if (line) await db.basketItem.updateMany({ where: { id: line.id }, data: { quantity: { increment: qty } } });
     else
       await db.basketItem.create({
@@ -374,10 +382,10 @@ export async function clientAddToCartAction(
       });
   } else if (kind === "product") {
     const product = await db.product.findFirst({ where: { id, active: true } });
-    if (!product) return { error: "Product not found." };
-    if (product.inventoryQuantity < qty) return { error: "Not enough stock." };
+    if (!product) return clientError(user.id, "productNotFound");
+    if (product.inventoryQuantity < qty) return clientError(user.id, "notEnoughStock");
     const line = await db.basketItem.findFirst({ where: { basketId: basket.id, productId: id } });
-    if (line && line.quantity + qty > MAX_CART_QUANTITY) return { error: CART_FULL };
+    if (line && line.quantity + qty > MAX_CART_QUANTITY) return clientError(user.id, "cartFull", { max: MAX_CART_QUANTITY });
     if (line) await db.basketItem.updateMany({ where: { id: line.id }, data: { quantity: { increment: qty } } });
     else
       await db.basketItem.create({
@@ -385,9 +393,9 @@ export async function clientAddToCartAction(
       });
   } else {
     const service = await db.service.findFirst({ where: { id, active: true } });
-    if (!service) return { error: "Treatment not found." };
+    if (!service) return clientError(user.id, "treatmentNotFound");
     const line = await db.basketItem.findFirst({ where: { basketId: basket.id, serviceId: id } });
-    if (line && line.quantity + qty > MAX_CART_QUANTITY) return { error: CART_FULL };
+    if (line && line.quantity + qty > MAX_CART_QUANTITY) return clientError(user.id, "cartFull", { max: MAX_CART_QUANTITY });
     if (line) await db.basketItem.updateMany({ where: { id: line.id }, data: { quantity: { increment: qty } } });
     else
       await db.basketItem.create({
@@ -425,16 +433,16 @@ export async function clientSetCartQtyAction(
   itemId: string,
   qty: number,
 ): Promise<{ error: string } | { ok: true }> {
-  if (!validArgs(args([arg.slug, arg.id, z.number()]), [slug, itemId, qty])) return { error: CART_REFUSED };
+  if (!validArgs(args([arg.slug, arg.id, z.number()]), [slug, itemId, qty])) return { error: INVALID_REQUEST };
   const { db, user } = await requireCustomerContext();
   const quantity = settableQuantity(qty);
-  if (quantity === null) return { error: CART_REFUSED };
+  if (quantity === null) return clientError(user.id, "cartRefused");
   qty = quantity;
   const line = await db.basketItem.findFirst({
     where: { id: itemId, basket: { customerProfileId: user.customerProfileId!, status: "OPEN" } },
   });
   // The cart may have been checked out in another tab since this sheet rendered.
-  if (!line) return { error: "That item is no longer in your cart." };
+  if (!line) return clientError(user.id, "lineGone");
   // Scoped by the line found and the client's own open basket, never by the id sent.
   const mine = { id: line.id, basket: { customerProfileId: user.customerProfileId!, status: "OPEN" as const } };
   if (qty === 0) await db.basketItem.deleteMany({ where: mine });
@@ -581,7 +589,7 @@ export async function clientCheckoutAction(
     include: { items: { include: { service: true, product: true, package: true } } },
   });
   const items = basket?.items ?? [];
-  if (!basket || items.length === 0) return { error: "Your cart is empty." };
+  if (!basket || items.length === 0) return clientError(user.id, "cartEmpty");
 
   // Checked on what is stored, not on what was asked for, and before anything
   // is written: a line with a quantity or a price below zero takes money off
@@ -591,12 +599,12 @@ export async function clientCheckoutAction(
   // because being wrong about that would cost a clinic real money.
   if (!items.every(chargeableLine)) {
     console.error(`[checkout] refused basket ${basket.id}: a line has a quantity or price the till cannot charge`);
-    return { error: "Something in your cart isn't right. Remove the items and add them again." };
+    return clientError(user.id, "cartInvalid");
   }
 
   for (const i of items) {
     if (i.itemType === "PRODUCT" && i.product && i.product.inventoryQuantity < i.quantity) {
-      return { error: `${i.product.name} is out of stock.` };
+      return clientError(user.id, "outOfStock", { name: i.product.name });
     }
   }
 
@@ -607,8 +615,8 @@ export async function clientCheckoutAction(
   if (rewardId) {
     const reward = await db.loyaltyReward.findFirst({ where: { id: rewardId, active: true } });
     const profile = await db.customerProfile.findFirst({ where: { id: user.customerProfileId! } });
-    if (!reward) return { error: "That reward is no longer available." };
-    if ((profile?.loyaltyPointsBalance ?? 0) < reward.pointsCost) return { error: "Not enough points for that reward." };
+    if (!reward) return clientError(user.id, "rewardUnavailable");
+    if ((profile?.loyaltyPointsBalance ?? 0) < reward.pointsCost) return clientError(user.id, "notEnoughPoints");
     pointsRedeemed = reward.pointsCost;
     loyaltyDiscountCents = rewardDiscountCents(reward, subtotalCents);
   }
@@ -656,7 +664,7 @@ export async function clientCheckoutAction(
   // must not end up with a pending order and reserved stock. Credit covering
   // the whole bill needs no card, so that case is not blocked.
   const payment = await clinicPaymentMode(user.tenantId!);
-  if (payment.mode === "blocked" && totalCents > 0) return { error: payment.reason };
+  if (payment.mode === "blocked" && totalCents > 0) return clientError(user.id, "paymentsBlocked");
   const provider = getPaymentProvider();
 
   const order = await db.order.create({
@@ -733,7 +741,7 @@ export async function clientCheckoutAction(
   // gives the use back (release above, and releaseFailedOrder).
   if (applied?.promotionId && discountCents > 0) {
     const taken = await reservePromotion(user.tenantId!, applied.promotionId, user.customerProfileId!, order.id, discountCents);
-    if (!taken) return abandon("That offer has just been used. Please check your cart and try again.");
+    if (!taken) return abandon(await clientErrorText(user.id, "offerTaken"));
   }
 
   if (pointsRedeemed > 0) {
@@ -748,7 +756,7 @@ export async function clientCheckoutAction(
       });
       reserved.points = pointsRedeemed;
     } catch (err) {
-      if (err instanceof InsufficientPointsError) return abandon("Not enough points for that reward.");
+      if (err instanceof InsufficientPointsError) return abandon(await clientErrorText(user.id, "notEnoughPoints"));
       throw err;
     }
   }
@@ -765,7 +773,7 @@ export async function clientCheckoutAction(
     } catch (err) {
       // Another checkout spent it first. Nothing is charged and nothing is
       // kept; the client can try again with what they have left.
-      if (err instanceof InsufficientCreditError) return abandon("Your credit has changed. Please check your cart and try again.");
+      if (err instanceof InsufficientCreditError) return abandon(await clientErrorText(user.id, "creditChanged"));
       throw err;
     }
   }
@@ -776,7 +784,7 @@ export async function clientCheckoutAction(
       where: { id: i.productId, inventoryQuantity: { gte: i.quantity } },
       data: { inventoryQuantity: { decrement: i.quantity } },
     });
-    if (taken.count === 0) return abandon(`${i.product?.name ?? "An item"} just sold out.`);
+    if (taken.count === 0) return abandon(i.product?.name ? await clientErrorText(user.id, "soldOutJustNow", { name: i.product.name }) : await clientErrorText(user.id, "itemSoldOut"));
     reserved.stock.push({ productId: i.productId, quantity: i.quantity });
   }
 
@@ -841,7 +849,7 @@ export async function clientCheckoutAction(
       };
     } catch (err) {
       console.error("[checkout] could not start the payment:", err instanceof Error ? err.message : err);
-      return abandon("We couldn't start the payment. Please try again.");
+      return abandon(await clientErrorText(user.id, "paymentStartFailed"));
     }
   }
 
@@ -870,7 +878,7 @@ export async function clientCheckoutAction(
 
   if (intent.status !== "SUCCEEDED") {
     // Basket intentionally stays OPEN so the client can retry.
-    return abandon(intent.failureReason ?? "Payment failed. Please try another method.");
+    return abandon(intent.failureReason ?? (await clientErrorText(user.id, "paymentFailed")));
   }
 
   const { pointsEarned } = await completePaidOrder(db, order.id);
@@ -893,7 +901,7 @@ export async function clientOrderStatusAction(
     where: { orderNumber, customerProfileId: user.customerProfileId! },
     select: { status: true, totalCents: true, id: true },
   });
-  if (!order) return { error: "That order no longer exists." };
+  if (!order) return clientError(user.id, "orderGone");
   const points = await db.loyaltyTransaction.findFirst({ where: { relatedOrderId: order.id, type: "EARNED" }, select: { points: true } });
   revalidateClient(slug);
   return {
@@ -956,7 +964,7 @@ export async function clientOrderReceiptAction(
       payments: { where: { status: "SUCCEEDED" }, orderBy: { createdAt: "desc" }, take: 1, select: { method: true, provider: true } },
     },
   });
-  if (!order) return { error: "That order no longer exists." };
+  if (!order) return clientError(user.id, "orderGone");
 
   const [profile, points, rewards, itemsToCollect] = await Promise.all([
     db.customerProfile.findFirst({ where: { id: user.customerProfileId! }, select: { firstName: true, loyaltyPointsBalance: true, user: { select: { email: true } } } }),
@@ -1027,7 +1035,7 @@ export async function clientGiveSessionsAction(
       package: { select: { name: true, transferable: true } },
     },
   });
-  if (!owned) return { error: "Those sessions are no longer yours." };
+  if (!owned) return clientError(user.id, "sessionsNotYours");
 
   // Found by email or phone, and only inside this clinic — a client of
   // another clinic is not a client of this one.
@@ -1037,7 +1045,7 @@ export async function clientGiveSessionsAction(
   // has to know whether the gift went through, only a client holding a
   // transferable package can ask, and only about this clinic.
   const needle = contact.trim();
-  if (!needle) return { error: "Enter their email or phone number." };
+  if (!needle) return clientError(user.id, "contactRequired");
   const receiver = await db.customerProfile.findFirst({
     where: needle.includes("@")
       ? { user: { email: { equals: needle, mode: "insensitive" } } }
@@ -1053,10 +1061,10 @@ export async function clientGiveSessionsAction(
     giverProfileId: giverId,
     receiverProfileId: receiver?.id ?? null,
   });
-  if (!allowed.ok) return { error: allowed.message };
+  if (!allowed.ok) return clientError(user.id, GIVE_REFUSAL[allowed.reason], { max: owned.remainingUses });
 
   if (!receiver) {
-    return { error: `We couldn't find an account with this email or phone number at ${slug}.` };
+    return clientError(user.id, "recipientNotFound", { clinic: slug });
   }
 
   // Both sides in one transaction: sessions must never be in two places, nor
@@ -1091,7 +1099,7 @@ export async function clientGiveSessionsAction(
     return after.remainingUses;
   });
 
-  if (moved === null) return { error: "Those sessions have already been used or given away." };
+  if (moved === null) return clientError(user.id, "sessionsGone");
 
   // Both clients' Items tab shows this, and the clinic can see who moved what.
   await writeAuditLog({
@@ -1132,11 +1140,11 @@ export async function clientRedeemRewardAction(
   const { db, user } = await requireCustomerContext();
 
   const reward = await db.loyaltyReward.findFirst({ where: { id: rewardId, active: true } });
-  if (!reward) return { error: "That reward is no longer available." };
+  if (!reward) return clientError(user.id, "rewardUnavailable");
 
   const profile = await db.customerProfile.findFirst({ where: { id: user.customerProfileId! } });
   if ((profile?.loyaltyPointsBalance ?? 0) < reward.pointsCost) {
-    return { error: `You need ${reward.pointsCost - (profile?.loyaltyPointsBalance ?? 0)} more points.` };
+    return clientError(user.id, "needMorePoints", { count: reward.pointsCost - (profile?.loyaltyPointsBalance ?? 0) });
   }
 
   try {
@@ -1149,7 +1157,7 @@ export async function clientRedeemRewardAction(
     });
   } catch (err) {
     // Another redemption spent the points between the check above and now.
-    if (err instanceof InsufficientPointsError) return { error: "You don't have enough points for this reward any more." };
+    if (err instanceof InsufficientPointsError) return clientError(user.id, "pointsSpent");
     throw err;
   }
 
@@ -1210,10 +1218,10 @@ export async function clientReviewAction(slug: string): Promise<{ error: string 
     db.tenantSettings.findFirst({ where: {}, select: { googleReviewUrl: true } }),
   ]);
   const award = programme?.active && settings?.googleReviewUrl ? programme.reviewPoints : 0;
-  if (award <= 0) return { error: "Reviews aren't rewarded at this clinic." };
+  if (award <= 0) return clientError(user.id, "reviewNotRewarded");
 
   if (!(await claimOnceOnlyBonus(db, user.tenantId!, user.customerProfileId!, award, "Google review"))) {
-    return { error: "You've already claimed your review bonus. Thank you!" };
+    return clientError(user.id, "reviewClaimed");
   }
 
   await recordActivity(db, { type: "REVIEW", customerProfileId: user.customerProfileId, summary: "Opened the Google review page", points: award });
@@ -1228,10 +1236,10 @@ export async function clientReferralAction(slug: string): Promise<{ error: strin
 
   const programme = await db.loyaltyProgramme.findFirst({ where: {} });
   const award = programme?.referralPoints ?? 0;
-  if (award <= 0) return { error: "Referrals aren't set up at this clinic yet." };
+  if (award <= 0) return clientError(user.id, "referralOff");
 
   if (!(await claimOnceOnlyBonus(db, user.tenantId!, user.customerProfileId!, award, "Referral shared"))) {
-    return { error: "You've already claimed your referral bonus." };
+    return clientError(user.id, "referralClaimed");
   }
 
   await recordActivity(db, { type: "REFERRAL", customerProfileId: user.customerProfileId, summary: "Shared a referral link", points: award });
@@ -1266,8 +1274,8 @@ export type JoinPlanResult =
  * clinic bills its own members and sees them in its own dashboard, and the
  * platform's cut rides on each invoice as an application fee.
  */
-function alreadyAMember(status: string): string {
-  return status === "PENDING" ? "You already have a membership waiting for its first payment." : "You already have an active membership.";
+function alreadyAMember(userId: string, status: string): Promise<{ error: string }> {
+  return clientError(userId, status === "PENDING" ? "alreadyMemberPending" : "alreadyMember");
 }
 
 /**
@@ -1298,19 +1306,19 @@ export async function clientJoinPlanAction(slug: string, planId: string): Promis
   const { db, user } = await requireCustomerContext();
 
   const plan = await db.membershipPlan.findFirst({ where: { id: planId, active: true } });
-  if (!plan) return { error: "That plan is no longer available." };
+  if (!plan) return clientError(user.id, "planUnavailable");
 
   const existing = await db.customerMembership.findFirst({
     where: { customerProfileId: user.customerProfileId!, status: { in: [...MEMBERSHIP_HOLDS_SLOT] } },
     select: { id: true, status: true },
   });
-  if (existing) return { error: alreadyAMember(existing.status) };
+  if (existing) return alreadyAMember(user.id, existing.status);
 
   const currency = await tenantCurrency(db);
   const payment = await clinicPaymentMode(user.tenantId!);
   // Decided before anything is written: no membership row for a clinic that
   // cannot take the payment that is supposed to keep it alive.
-  if (payment.mode === "blocked") return { error: payment.reason };
+  if (payment.mode === "blocked") return clientError(user.id, "paymentsBlocked");
 
   const now = new Date();
   const end = addCalendarMonths(await clinicZone(db), now, plan.billingFrequency === "MONTHLY" ? 1 : 12);
@@ -1336,7 +1344,7 @@ export async function clientJoinPlanAction(slug: string, planId: string): Promis
       nextBillingAt: end,
       creditBalanceCents: 0,
     });
-    if ("held" in claim) return { error: alreadyAMember(claim.held) };
+    if ("held" in claim) return alreadyAMember(user.id, claim.held);
     const membership = claim;
 
     try {
@@ -1393,7 +1401,7 @@ export async function clientJoinPlanAction(slug: string, planId: string): Promis
       // Nothing was charged, so leave nothing behind that looks like a
       // membership: the slot has to be free for them to try again.
       await db.customerMembership.updateMany({ where: { id: membership.id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-      return { error: "We couldn't start that membership. Please try again." };
+      return clientError(user.id, "membershipStartFailed");
     }
   }
 
@@ -1417,7 +1425,7 @@ export async function clientJoinPlanAction(slug: string, planId: string): Promis
     creditBalanceCents: plan.includedCreditCents,
     stripeSubscriptionId: sub.providerSubscriptionId,
   });
-  if ("held" in claim) return { error: alreadyAMember(claim.held) };
+  if ("held" in claim) return alreadyAMember(user.id, claim.held);
   const membership = claim;
 
   await db.membershipBillingEvent.create({
@@ -1458,7 +1466,7 @@ export async function clientCancelPlanAction(slug: string): Promise<{ error: str
   const membership = await db.customerMembership.findFirst({
     where: { customerProfileId: user.customerProfileId!, status: { in: [...MEMBERSHIP_HOLDS_SLOT] } },
   });
-  if (!membership) return { error: "You don't have an active membership." };
+  if (!membership) return clientError(user.id, "noMembership");
 
   if (membership.stripeSubscriptionId) {
     // On the clinic's own account, where the subscription was created. Asking
@@ -1469,7 +1477,7 @@ export async function clientCancelPlanAction(slug: string): Promise<{ error: str
         await cancelMembershipSubscription(clinic.stripeAccountId, membership.stripeSubscriptionId);
       } catch (err) {
         console.error("[membership] Stripe refused the cancellation:", err instanceof Error ? err.message : err);
-        return { error: "We couldn't cancel that with the payment provider. Please try again." };
+        return clientError(user.id, "cancelProviderFailed");
       }
     } else {
       await getPaymentProvider().cancelSubscription(membership.stripeSubscriptionId);
@@ -1507,7 +1515,7 @@ const profileShape = z
 
 const profileSchema = z
   .object({
-    firstName: z.string().min(1, "First name is required").max(80),
+    firstName: z.string().min(1, "firstNameRequired").max(80),
     lastName: z.string().max(80).optional(),
     phone: z.string().max(40).optional(),
     // The year is optional: a clinic needs the day to send a greeting, and
@@ -1521,7 +1529,7 @@ const profileSchema = z
     const hasDay = p.birthdayDay !== undefined;
     const hasMonth = p.birthdayMonth !== undefined;
     if (hasDay !== hasMonth) {
-      ctx.addIssue({ code: "custom", path: ["birthdayDay"], message: "Give both a day and a month, or neither." });
+      ctx.addIssue({ code: "custom", path: ["birthdayDay"], message: "birthdayPartial" });
       return;
     }
     if (hasDay && hasMonth) {
@@ -1529,7 +1537,7 @@ const profileSchema = z
       // 29 February is accepted.
       const probe = new Date(Date.UTC(2024, p.birthdayMonth! - 1, p.birthdayDay!));
       if (probe.getUTCMonth() !== p.birthdayMonth! - 1) {
-        ctx.addIssue({ code: "custom", path: ["birthdayDay"], message: "That date doesn't exist." });
+        ctx.addIssue({ code: "custom", path: ["birthdayDay"], message: "dateInvalid" });
       }
     }
   });
@@ -1542,7 +1550,10 @@ export async function clientSaveProfileAction(
   const { db, user } = await requireCustomerContext();
 
   const parsed = profileSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  if (!parsed.success) {
+    const message = parsed.error.issues[0]?.message;
+    return clientError(user.id, message === "firstNameRequired" || message === "birthdayPartial" || message === "dateInvalid" ? message : "invalidInput");
+  }
 
   // Stored as a date at UTC midnight; without a year, a leap-safe placeholder
   // that keeps the day and month exactly as typed.
@@ -1575,7 +1586,7 @@ const SUPPORTED_CLIENT_LOCALES = ["nl", "en"] as const;
 export async function clientSaveLocaleAction(slug: string, locale: string): Promise<{ error: string } | { ok: true }> {
   if (!validArgs(args([arg.slug, arg.text(10)]), [slug, locale])) return { error: INVALID_REQUEST };
   const { user } = await requireCustomerContext();
-  if (!(SUPPORTED_CLIENT_LOCALES as readonly string[]).includes(locale)) return { error: "Unsupported language." };
+  if (!(SUPPORTED_CLIENT_LOCALES as readonly string[]).includes(locale)) return clientError(user.id, "unsupportedLanguage");
 
   await rawDb.user.update({ where: { id: user.id }, data: { locale } });
   await setLocaleCookie(locale as AppLocale);
@@ -1744,8 +1755,8 @@ export async function clientRecordInstallEventAction(
  */
 export async function clientDeleteAccountAction(slug: string, confirmation: string): Promise<{ ok: true } | { error: string }> {
   if (!validArgs(args([arg.slug, arg.text(40)]), [slug, confirmation])) return { error: INVALID_REQUEST };
-  if (!isDeleteConfirmation(confirmation)) return { error: "Type the confirmation word to close your account." };
   const { db, user } = await requireCustomerContext();
+  if (!isDeleteConfirmation(confirmation)) return clientError(user.id, "deleteConfirm");
 
   const memberships = await db.customerMembership.findMany({
     where: { customerProfileId: user.customerProfileId!, status: { in: [...MEMBERSHIP_HOLDS_SLOT] } },
@@ -1763,7 +1774,7 @@ export async function clientDeleteAccountAction(slug: string, confirmation: stri
         }
       } catch (err) {
         console.error("[account-closure] the membership could not be cancelled; the account stays open:", err instanceof Error ? err.message : err);
-        return { error: "We couldn't stop your membership with the payment provider, so your account is still open. Please try again, or contact the clinic." };
+        return clientError(user.id, "deleteMembershipFailed");
       }
     }
     const now = new Date();

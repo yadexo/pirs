@@ -24,6 +24,7 @@ vi.mock("@/lib/rbac", () => rbacMocks);
 
 const { clientBookAction } = await import("@/lib/actions/client-app");
 const { INVALID_REQUEST } = await import("@/lib/action-args");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 const SLUG = "reschedule-safety";
 const ZONE = "Europe/Amsterdam";
@@ -129,20 +130,20 @@ describe("rescheduling follows the booking rules", () => {
 
   it("refuses another client's appointment", async () => {
     const before = await appointmentsSnapshot();
-    expect(await move({ appointmentId: theirs })).toEqual({ error: "Appointment not found." });
+    expect(await move({ appointmentId: theirs })).toEqual({ error: clientErrorIn("nl", "appointmentNotFound") });
     expect(await appointmentsSnapshot()).toEqual(before);
   });
 
   it("refuses a slot somebody else holds (B-1)", async () => {
     const res = await move({ startAtIso: slots[1]!.toISOString() });
-    expect(res).toEqual({ error: "That time was just taken. Please pick another." });
+    expect(res).toEqual({ error: clientErrorIn("nl", "slotTaken") });
   });
 
   it("refuses a closed hour (B-1)", async () => {
     // 03:00 in the clinic's zone, whatever zone this process runs in.
     const night = instantAt(ZONE, slotDay, 3 * 60)!;
     const res = await move({ startAtIso: night.toISOString() });
-    expect(res).toEqual({ error: "That time was just taken. Please pick another." });
+    expect(res).toEqual({ error: clientErrorIn("nl", "slotTaken") });
   });
 
   it("refuses another clinic's practitioner and location (B-1)", async () => {

@@ -94,7 +94,7 @@ describe("concurrent requests", () => {
     const [ra, rb] = await Promise.all([as(a, () => clientCheckoutAction(slug, null)), as(b, () => clientCheckoutAction(slug, null))]);
     const outcomes = [ra, rb];
     expect(outcomes.filter((r) => "ok" in r)).toHaveLength(1);
-    expect(outcomes.find((r) => "error" in r)).toMatchObject({ error: expect.stringMatching(/sold out/) });
+    expect(outcomes.find((r) => "error" in r)).toMatchObject({ error: expect.stringMatching(/net uitverkocht/) });
 
     const product = await rawDb.product.findUniqueOrThrow({ where: { id: productId } });
     expect(product.inventoryQuantity).toBe(0);

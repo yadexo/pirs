@@ -20,6 +20,7 @@ const { clientGiveSessionsAction } = await import("@/lib/actions/client-app");
 const { getOwnedPackages } = await import("@/lib/client-app-packages");
 const { getTenantDb } = await import("@/lib/tenant-db");
 const { spendPackageSession, sessionUsedMessage } = await import("@/lib/package-redemption");
+const { clientErrorIn } = await import("@/lib/client-errors");
 
 describe("session packages", () => {
   let tenantId: string;
@@ -169,7 +170,7 @@ describe("session packages", () => {
       const mine = await freshPackage({ remainingUses: 1 });
       signInAs(giverId, giverUserId);
       const email = (await rawDb.user.findFirstOrThrow({ where: { customerProfile: { id: receiverId } }, select: { email: true } })).email!;
-      expect(await clientGiveSessionsAction(slug, mine.id, 2, email)).toMatchObject({ error: expect.stringMatching(/between 1 and 1/) });
+      expect(await clientGiveSessionsAction(slug, mine.id, 2, email)).toMatchObject({ error: clientErrorIn("nl", "giveTooMany", { max: 1 }) });
       expect((await rawDb.customerPackage.findUniqueOrThrow({ where: { id: mine.id } })).remainingUses).toBe(1);
     });
 
@@ -177,7 +178,7 @@ describe("session packages", () => {
       const mine = await freshPackage({ expiresAt: new Date(Date.now() - 86_400_000) });
       signInAs(giverId, giverUserId);
       const email = (await rawDb.user.findFirstOrThrow({ where: { customerProfile: { id: receiverId } }, select: { email: true } })).email!;
-      expect(await clientGiveSessionsAction(slug, mine.id, 1, email)).toMatchObject({ error: expect.stringMatching(/end date/i) });
+      expect(await clientGiveSessionsAction(slug, mine.id, 1, email)).toMatchObject({ error: clientErrorIn("nl", "giveExpired") });
     });
 
     it("refuses when the clinic did not make the package transferable", async () => {
@@ -189,14 +190,14 @@ describe("session packages", () => {
       });
       signInAs(giverId, giverUserId);
       const email = (await rawDb.user.findFirstOrThrow({ where: { customerProfile: { id: receiverId } }, select: { email: true } })).email!;
-      expect(await clientGiveSessionsAction(slug, mine.id, 1, email)).toMatchObject({ error: expect.stringMatching(/can't be given/i) });
+      expect(await clientGiveSessionsAction(slug, mine.id, 1, email)).toMatchObject({ error: clientErrorIn("nl", "giveNotTransferable") });
     });
 
     it("refuses somebody with no account at this clinic, and moves nothing", async () => {
       const mine = await freshPackage();
       signInAs(giverId, giverUserId);
       expect(await clientGiveSessionsAction(slug, mine.id, 1, "nobody@example.com")).toMatchObject({
-        error: expect.stringMatching(/couldn't find an account/i),
+        error: expect.stringMatching(/geen account vinden/),
       });
       expect((await rawDb.customerPackage.findUniqueOrThrow({ where: { id: mine.id } })).remainingUses).toBe(3);
     });
@@ -205,7 +206,7 @@ describe("session packages", () => {
       const mine = await freshPackage();
       signInAs(giverId, giverUserId);
       const email = (await rawDb.user.findFirstOrThrow({ where: { customerProfile: { id: giverId } }, select: { email: true } })).email!;
-      expect(await clientGiveSessionsAction(slug, mine.id, 1, email)).toMatchObject({ error: expect.stringMatching(/already yours/i) });
+      expect(await clientGiveSessionsAction(slug, mine.id, 1, email)).toMatchObject({ error: clientErrorIn("nl", "giveSelf") });
     });
 
     it("marks a package given away in full as no longer the giver's", async () => {

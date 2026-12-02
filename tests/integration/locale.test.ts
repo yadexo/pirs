@@ -25,6 +25,7 @@ vi.mock("next/headers", () => ({
 const { resolveLocale, setLocaleCookie, LOCALE_COOKIE } = await import("@/lib/locale");
 const { clientSaveLocaleAction } = await import("@/lib/actions/client-app");
 const { staffSaveLocaleAction } = await import("@/lib/actions/account");
+const { clientErrorText } = await import("@/lib/client-errors");
 
 /**
  * Priority order the bug report asked for, exactly: a signed-in account's
@@ -159,7 +160,7 @@ describe("locale resolution priority", () => {
     it("rejects an unsupported locale without writing anything", async () => {
       asClient();
       const res = await clientSaveLocaleAction(slug, "fr");
-      expect(res).toEqual({ error: "Unsupported language." });
+      expect(res).toEqual({ error: await clientErrorText(clientUserId, "unsupportedLanguage") });
       expect(lastCookieSet).toBeUndefined();
     });
   });

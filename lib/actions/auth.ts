@@ -78,13 +78,13 @@ export async function customerSignInAction(tenantSlug: string, _prevState: unkno
   // email link, say). Only a path inside this clinic's app counts; anything
   // else is the app's home.
   const next = clientNext(await currentClientBasePath(tenantSlug), String(formData.get("next") ?? ""));
-  if (!email || !password) return { error: "Email and password are required." };
+  if (!email || !password) return { error: (await getTranslations("auth"))("emailPasswordRequired") };
   const result = await signInOrError({ portal: "customer", tenantSlug, email, password }, next, "client");
   // Clients are never asked to set up 2FA — CUSTOMER accounts never have a
   // confirmed one for authorizeCredentials to find — so this never actually
   // happens. Narrows the return type back to what this door has always had,
   // rather than leaking the staff-login-only "needsTwoFactor" shape here.
-  return result && "needsTwoFactor" in result ? { error: "Invalid email or password." } : result;
+  return result && "needsTwoFactor" in result ? { error: (await getTranslations("auth"))("invalidCredentials") } : result;
 }
 
 /**
@@ -107,7 +107,7 @@ export async function unifiedSignInAction(_prevState: unknown, formData: FormDat
   // first attempt either succeeds outright (no 2FA on this account) or comes
   // back asking for one (TwoFactorRequiredSignIn, lib/auth-credentials.ts).
   const totpCode = String(formData.get("totpCode") ?? "").trim();
-  if (!email || !password) return { error: "Email and password are required." };
+  if (!email || !password) return { error: (await getTranslations("auth"))("emailPasswordRequired") };
 
   const next = String(formData.get("next") ?? "") || null;
   const raw = formData.get("portal");
@@ -156,20 +156,23 @@ export async function unifiedSignInAction(_prevState: unknown, formData: FormDat
 }
 
 const registerSchema = z.object({
-  firstName: z.string().min(1, "First name is required").max(80),
-  lastName: z.string().min(1, "Last name is required").max(80),
-  email: z.string().email("Enter a valid email"),
+  firstName: z.string().min(1, "firstNameRequired").max(80),
+  lastName: z.string().min(1, "lastNameRequired").max(80),
+  email: z.string().email("enterValidEmail"),
   phone: z.string().max(30).optional(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z.string().min(8, "useAtLeastChars"),
   marketingConsent: z.boolean().optional(),
 }).strict();
 
-/**
- * One answer whenever sign-up cannot go ahead for a reason we will not name.
- * It reads sensibly to the person it is true for, and tells nobody else
- * which addresses have accounts.
+/** The keys registerSchema answers with (messages/*.json, auth.*). */
+const REGISTER_MESSAGES = ["firstNameRequired", "lastNameRequired", "enterValidEmail", "useAtLeastChars"] as const;
+const isRegisterMessage = (k: string | undefined): k is (typeof REGISTER_MESSAGES)[number] => (REGISTER_MESSAGES as readonly (string | undefined)[]).includes(k);
+
+/*
+ * auth.signUpRefused is the one answer whenever sign-up cannot go ahead for a
+ * reason we will not name. It reads sensibly to the person it is true for, and
+ * tells nobody else which addresses have accounts.
  */
-const SIGN_UP_REFUSED = "We couldn't create that account. If you already have one, sign in or reset your password.";
 
 /**
  * Emails someone that their address was used on the sign-up form.
@@ -222,7 +225,11 @@ export async function customerRegisterAction(tenantSlug: string, _prevState: unk
     marketingConsent: formData.get("marketingConsent") === "on",
   });
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+    // The schema's messages are keys in messages/*.json (auth.*): the answer
+    // comes in the language the sign-up page was shown in.
+    const t = await getTranslations("auth");
+    const key = parsed.error.issues[0]?.message;
+    return { error: isRegisterMessage(key) ? t(key, { min: 8 }) : t("enterCredentials") };
   }
   const { firstName, lastName, email, phone, password, marketingConsent } = parsed.data;
 
@@ -243,7 +250,7 @@ export async function customerRegisterAction(tenantSlug: string, _prevState: unk
     where: { slug: tenantSlug },
     include: { branding: { select: { businessName: true, logoUrl: true, primaryColor: true } } },
   });
-  if (!tenant || tenant.status !== "ACTIVE") return { error: "This clinic is not available." };
+  if (!tenant || tenant.status !== "ACTIVE") return { error: (await getTranslations("auth"))("clinicUnavailable") };
 
   const existing = await rawDb.user.findFirst({
     where: { tenantId: tenant.id, email: email.toLowerCase(), role: "CUSTOMER" },
@@ -260,7 +267,7 @@ export async function customerRegisterAction(tenantSlug: string, _prevState: unk
     await tellExistingClient({ tenantSlug, tenant, userId: existing.id, email: email.toLowerCase() });
     // The same work a real sign-up does, so the clock says no more than the text.
     await spendPasswordCheck(password);
-    return { error: SIGN_UP_REFUSED };
+    return { error: (await getTranslations("auth"))("signUpRefused") };
   }
 
   const passwordHash = await hashPassword(password);
@@ -313,5 +320,5 @@ export async function customerRegisterAction(tenantSlug: string, _prevState: unk
   // See the identical narrowing in customerSignInAction above — clients
   // never have a confirmed 2FA secret, so this branch is unreachable, but
   // the return type doesn't know that on its own.
-  return result && "needsTwoFactor" in result ? { error: "Something went wrong. Try signing in instead." } : result;
+  return result && "needsTwoFactor" in result ? { error: (await getTranslations("auth"))("signUpTrySignIn") } : result;
 }
