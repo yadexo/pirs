@@ -29,6 +29,8 @@ import { useInAppBookings } from "@/components/in-app-bookings";
 import { bookingKey } from "@/lib/booking-copy";
 import { deleteWordFor, isDeleteConfirmation } from "@/lib/account-closure";
 import { orderRefundState } from "@/lib/money-display";
+import type { ClinicLegal } from "@/lib/legal-texts";
+import { PlatformLegalLinks } from "@/components/platform-legal-links";
 
 export interface ApptRow {
   id: string;
@@ -104,6 +106,8 @@ export function ProfileView({
   appVersion,
   platformName,
   locale,
+  legal,
+  platformLegal,
 }: {
   merchantSlug: string;
   merchantName: string;
@@ -125,10 +129,15 @@ export function ProfileView({
   platformName: string;
   /** This client's own saved language — the actual source of truth, resolved server-side (lib/locale.ts). */
   locale: string;
+  /** The clinic's own terms, privacy text and cancellation policy (lib/legal-texts.ts). */
+  legal: ClinicLegal;
+  /** Which of the platform's own texts exist, for the links under them. */
+  platformLegal: { privacy: boolean; terms: boolean };
 }) {
   const router = useRouter();
   const t = useTranslations("clientApp");
   const tp = useTranslations("clientApp.profile");
+  const tl = useTranslations("legal");
   const inAppBookings = useInAppBookings();
   const fmtMoney = React.useCallback((cents: number) => money(cents, currency, locale === "nl" ? "nl" : "en"), [currency, locale]);
   const timeZone = useClinicTimeZone();
@@ -583,7 +592,12 @@ export function ProfileView({
       </Sheet>
 
       <Sheet open={sheet === "legal"} onClose={() => setSheet(null)} title={tp("termsPrivacyTitle")}>
+        {/* Plain text, as the clinic typed it: React escapes it, paragraphs are kept by CSS. */}
+        {legal.terms && <LegalSection title={tl("clinicTerms")} text={legal.terms} />}
+        {legal.privacy && <LegalSection title={tl("clinicPrivacy")} text={legal.privacy} />}
+        {legal.cancellationPolicy && <LegalSection title={tl("clinicCancellation")} text={legal.cancellationPolicy} />}
         <p style={{ color: "var(--muted)", fontSize: 15 }}>{tp("dataHeldBy", { name: merchantName })}</p>
+        <PlatformLegalLinks legal={platformLegal} className="ca-legal-links" />
       </Sheet>
 
       <Sheet
@@ -890,5 +904,15 @@ function NotificationsSheet({
         </button>
       ))}
     </Sheet>
+  );
+}
+
+/** One of the clinic's own texts: a heading and the text as typed. */
+function LegalSection({ title, text }: { title: string; text: string }) {
+  return (
+    <section style={{ paddingBottom: 18 }}>
+      <h3 style={{ fontSize: 15, fontWeight: 600, paddingBottom: 6 }}>{title}</h3>
+      <div className="ca-legal-text">{text}</div>
+    </section>
   );
 }

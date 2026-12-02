@@ -1960,5 +1960,16 @@
     "title": "Page not found",
     "body": "This page does not exist, or no longer does.",
     "home": "Go to the home page"
+  },
+  "legal": {
+    "privacy": "Privacy",
+    "terms": "Terms",
+    "privacyTitle": "Privacy notice",
+    "termsTitle": "Terms of use",
+    "platformLinksLabel": "Platform privacy and terms",
+    "clinicTerms": "Terms",
+    "clinicPrivacy": "Privacy",
+    "clinicCancellation": "Cancellation policy",
+    "platformHeading": "About this app"
   }
 }

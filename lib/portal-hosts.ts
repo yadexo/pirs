@@ -109,6 +109,7 @@ export const RESERVED_SLUGS = new Set([
   "logout",
   "set-password",
   "forgot-password",
+  "legal",
   "uploads",
   "static",
   "assets",

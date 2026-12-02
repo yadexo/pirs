@@ -2220,6 +2220,11 @@ model AgencySettings {
   senderName   String?
   loginBgUrl   String?
 
+  /// The platform's own privacy notice and terms, as plain text, shown at
+  /// /legal/privacy and /legal/terms and linked from every sign-in page.
+  privacyContent String?
+  termsContent   String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

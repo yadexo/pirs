@@ -16,11 +16,15 @@ export interface WhiteLabelSettings {
   supportUrl: string | null;
   senderName: string | null;
   loginBgUrl: string | null;
+  privacyContent: string | null;
+  termsContent: string | null;
 }
 
 const field =
   "h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-primary";
 const label = "mb-1.5 block text-[12px] font-medium";
+const area =
+  "w-full rounded-[10px] border border-border bg-surface px-3 py-2 text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 export function WhiteLabelForm({ settings }: { settings: WhiteLabelSettings | null }) {
   const [state, formAction, pending] = useActionState(saveWhiteLabelAction, undefined);
@@ -108,6 +112,29 @@ export function WhiteLabelForm({ settings }: { settings: WhiteLabelSettings | nu
               Support URL
             </label>
             <input id="supportUrl" name="supportUrl" placeholder="https://…" defaultValue={settings?.supportUrl ?? ""} className={field} />
+          </div>
+        </div>
+      </Panel>
+
+      <Panel className="p-5">
+        <h2 className="text-[14px] font-medium">Privacy notice and terms</h2>
+        <p className="mt-1 text-[12px] text-ink-muted">
+          The platform&rsquo;s own texts, shown at /legal/privacy and /legal/terms and linked from every sign-in page and the client
+          app. Plain text; blank lines start a new paragraph. Leave one empty and its link is not shown. Each clinic writes its own
+          terms for its clients in App Builder.
+        </p>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="privacyContent" className={label}>
+              Privacy notice
+            </label>
+            <textarea id="privacyContent" name="privacyContent" rows={10} maxLength={20000} defaultValue={settings?.privacyContent ?? ""} className={area} />
+          </div>
+          <div>
+            <label htmlFor="termsContent" className={label}>
+              Terms of use
+            </label>
+            <textarea id="termsContent" name="termsContent" rows={10} maxLength={20000} defaultValue={settings?.termsContent ?? ""} className={area} />
           </div>
         </div>
       </Panel>

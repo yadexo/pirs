@@ -1960,5 +1960,16 @@
     "title": "Pagina niet gevonden",
     "body": "Deze pagina bestaat niet, of niet meer.",
     "home": "Naar de startpagina"
+  },
+  "legal": {
+    "privacy": "Privacy",
+    "terms": "Voorwaarden",
+    "privacyTitle": "Privacyverklaring",
+    "termsTitle": "Gebruiksvoorwaarden",
+    "platformLinksLabel": "Privacy en voorwaarden van het platform",
+    "clinicTerms": "Voorwaarden",
+    "clinicPrivacy": "Privacy",
+    "clinicCancellation": "Annuleringsbeleid",
+    "platformHeading": "Over deze app"
   }
 }

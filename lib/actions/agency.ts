@@ -18,9 +18,13 @@ const schema = z.object({
   senderName: z.string().max(120).optional(),
   supportLabel: z.string().max(120).optional(),
   supportUrl: z.string().max(500).optional(),
+  privacyContent: z.string().max(20000, "Keep the privacy notice under 20,000 characters").nullable(),
+  termsContent: z.string().max(20000, "Keep the terms under 20,000 characters").nullable(),
 }).strict();
 
 const blankToUndefined = (v: FormDataEntryValue | null) => (v && String(v).trim() ? String(v) : undefined);
+/** A legal text can be emptied again: blank saves as no text, not "unchanged". */
+const blankToNull = (v: FormDataEntryValue | null) => (v && String(v).trim() ? String(v) : null);
 
 export async function saveWhiteLabelAction(_prevState: unknown, formData: FormData) {
   if (!validArgs(args([arg.prevState, arg.formData]), [_prevState, formData])) return { error: INVALID_REQUEST };
@@ -39,6 +43,8 @@ export async function saveWhiteLabelAction(_prevState: unknown, formData: FormDa
     senderName: blankToUndefined(formData.get("senderName")),
     supportLabel: blankToUndefined(formData.get("supportLabel")),
     supportUrl: blankToUndefined(formData.get("supportUrl")),
+    privacyContent: blankToNull(formData.get("privacyContent")),
+    termsContent: blankToNull(formData.get("termsContent")),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
 
@@ -60,5 +66,6 @@ export async function saveWhiteLabelAction(_prevState: unknown, formData: FormDa
   });
 
   revalidatePath("/agency", "layout");
+  revalidatePath("/legal/[doc]", "page");
   return { success: true as const };
 }

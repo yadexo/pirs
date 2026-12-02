@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { currentClientBasePath, currentClinicHostSlug } from "@/lib/public-clinic";
 import { resolveLocale } from "@/lib/locale";
 import { GuestLocaleSwitcher } from "@/components/auth/guest-locale-switcher";
+import { PlatformLegalLinks, legalLinkFlags } from "@/components/platform-legal-links";
+import { getPlatformLegal } from "@/lib/legal-texts";
 import { isPortal } from "@/lib/portal-scope";
 import { ClinicMark } from "@/components/auth/clinic-mark";
 import { ForgotPasswordForm } from "./forgot-password-form";
@@ -25,6 +27,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
   const backToApp = slug ? (await currentClientBasePath(slug)) || "/" : "/login";
   const t = await getTranslations("auth.resetPassword");
   const locale = await resolveLocale();
+  const legalFlags = legalLinkFlags(await getPlatformLegal());
   const path = `/forgot-password${slug ? `?clinic=${encodeURIComponent(slug)}` : door ? `?portal=${encodeURIComponent(door)}` : ""}`;
   return (
     <main className="flex min-h-screen items-center justify-center bg-app p-4">
@@ -44,6 +47,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
           </Link>
         </div>
         <GuestLocaleSwitcher locale={locale} path={path} />
+        <PlatformLegalLinks legal={legalFlags} className="mt-3 text-ink-muted" />
       </div>
     </main>
   );

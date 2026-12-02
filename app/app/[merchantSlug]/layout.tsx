@@ -16,6 +16,8 @@ import { clientAppDescription } from "@/lib/booking-copy";
 import { getTranslations } from "next-intl/server";
 import { getSuspendedClinic } from "@/lib/clinic-brand";
 import { UnavailableView } from "@/components/client-app/unavailable-view";
+import { getPlatformLegal } from "@/lib/legal-texts";
+import { legalLinkFlags } from "@/components/platform-legal-links";
 
 type Params = { params: Promise<{ merchantSlug: string }> };
 
@@ -100,7 +102,12 @@ export default async function ClientAppLayout({
     return (
       <div className="client-app" style={style}>
         {splash}
-        <Onboarding merchantSlug={merchantSlug} merchantName={ctx.merchant.name} logoUrl={ctx.merchant.logoUrl} />
+        <Onboarding
+          merchantSlug={merchantSlug}
+          merchantName={ctx.merchant.name}
+          logoUrl={ctx.merchant.logoUrl}
+          platformLegal={legalLinkFlags(await getPlatformLegal())}
+        />
         <ServiceWorker scope={scope} />
         <ZoomLock />
       </div>

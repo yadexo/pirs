@@ -5,6 +5,8 @@ import { rawDb } from "@/lib/db";
 import { registrationEnabled, setPasswordDirectly } from "@/lib/registration-code";
 import { resolveLocale } from "@/lib/locale";
 import { GuestLocaleSwitcher } from "@/components/auth/guest-locale-switcher";
+import { PlatformLegalLinks, legalLinkFlags } from "@/components/platform-legal-links";
+import { getPlatformLegal } from "@/lib/legal-texts";
 import { RegisterClinicForm } from "./register-clinic-form";
 
 /**
@@ -23,6 +25,7 @@ export default async function RegisterClinicPage() {
   // direct-password flag there is no emailed link to promise.
   const choosePassword = setPasswordDirectly();
   const locale = await resolveLocale();
+  const legalFlags = legalLinkFlags(await getPlatformLegal());
   const agency = await rawDb.agencySettings.findFirst({ select: { name: true } });
 
   return (
@@ -50,6 +53,7 @@ export default async function RegisterClinicPage() {
           </Link>
         </p>
         <GuestLocaleSwitcher locale={locale} path="/register/clinic" />
+        <PlatformLegalLinks legal={legalFlags} className="mt-3 text-ink-muted" />
       </div>
     </main>
   );

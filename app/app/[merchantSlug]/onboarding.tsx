@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { BlackButton } from "@/components/client-app/primitives";
 import { isStandalone } from "@/components/client-app/pwa";
 import { customerSignInAction, customerRegisterAction } from "@/lib/actions/auth";
+import { PlatformLegalLinks } from "@/components/platform-legal-links";
 
 const field =
   "h-14 w-full rounded-[var(--radius-tile)] bg-[var(--pill-bg)] px-4 text-[16px] outline-none placeholder:text-[var(--faint)]";
@@ -19,7 +20,18 @@ const field =
  * step later doesn't change anything downstream — the session shape is the
  * same either way.
  */
-export function Onboarding({ merchantSlug, merchantName, logoUrl }: { merchantSlug: string; merchantName: string; logoUrl: string | null }) {
+export function Onboarding({
+  merchantSlug,
+  merchantName,
+  logoUrl,
+  platformLegal,
+}: {
+  merchantSlug: string;
+  merchantName: string;
+  logoUrl: string | null;
+  /** Which of the platform's privacy notice and terms exist, for the links under the form. */
+  platformLegal: { privacy: boolean; terms: boolean };
+}) {
   const t = useTranslations("clientApp.onboarding");
   // Clinic posters link with ?join=1: someone scanning one is usually new.
   const joining = useSearchParams().get("join") === "1";
@@ -64,6 +76,7 @@ export function Onboarding({ merchantSlug, merchantName, logoUrl }: { merchantSl
           </>
         )}
       </button>
+      <PlatformLegalLinks legal={platformLegal} className="mt-8 text-[var(--muted)]" />
     </div>
   );
 }

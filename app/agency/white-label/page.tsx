@@ -27,6 +27,8 @@ export default async function WhiteLabelPage() {
                   supportUrl: agency.supportUrl,
                   senderName: agency.senderName,
                   loginBgUrl: agency.loginBgUrl,
+                  privacyContent: agency.privacyContent,
+                  termsContent: agency.termsContent,
                 }
               : null
           }

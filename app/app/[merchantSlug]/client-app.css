@@ -4751,3 +4751,18 @@ html:has(.client-app) body {
 .ca-offers-inline .ca-offers-actions {
   margin-top: 12px;
 }
+
+/* The clinic's own terms, privacy text and cancellation policy in the
+   Terms & privacy sheet: plain text as typed, paragraphs and line breaks kept. */
+.ca-legal-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.ca-legal-links {
+  padding-top: 14px;
+  color: var(--muted);
+  justify-content: flex-start;
+}

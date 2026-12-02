@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { inspectPasswordToken, MIN_PASSWORD_LENGTH } from "@/lib/password-tokens";
 import { resolveLocale } from "@/lib/locale";
 import { GuestLocaleSwitcher } from "@/components/auth/guest-locale-switcher";
+import { PlatformLegalLinks, legalLinkFlags } from "@/components/platform-legal-links";
+import { getPlatformLegal } from "@/lib/legal-texts";
 import { currentClinicHostSlug } from "@/lib/public-clinic";
 import { ClinicMark } from "@/components/auth/clinic-mark";
 import { SetPasswordForm } from "./set-password-form";
@@ -18,6 +20,7 @@ export default async function SetPasswordPage({ searchParams }: { searchParams: 
   const info = await inspectPasswordToken(token, { clinicSlug: hostClinic });
   const t = await getTranslations("auth.setPassword");
   const locale = await resolveLocale();
+  const legalFlags = legalLinkFlags(await getPlatformLegal());
   const path = `/set-password${token ? `?token=${encodeURIComponent(token)}` : ""}`;
 
   return (
@@ -51,6 +54,7 @@ export default async function SetPasswordPage({ searchParams }: { searchParams: 
           )}
         </div>
         <GuestLocaleSwitcher locale={locale} path={path} />
+        <PlatformLegalLinks legal={legalFlags} className="mt-3 text-ink-muted" />
       </div>
     </main>
   );

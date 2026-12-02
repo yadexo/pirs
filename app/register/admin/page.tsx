@@ -5,6 +5,8 @@ import { rawDb } from "@/lib/db";
 import { registrationEnabled, setPasswordDirectly } from "@/lib/registration-code";
 import { resolveLocale } from "@/lib/locale";
 import { GuestLocaleSwitcher } from "@/components/auth/guest-locale-switcher";
+import { PlatformLegalLinks, legalLinkFlags } from "@/components/platform-legal-links";
+import { getPlatformLegal } from "@/lib/legal-texts";
 import { RegisterAdminForm } from "./register-admin-form";
 
 /**
@@ -22,6 +24,7 @@ export default async function RegisterAdminPage() {
   // Same reason as the clinic page: no emailed link to promise in this mode.
   const choosePassword = setPasswordDirectly();
   const locale = await resolveLocale();
+  const legalFlags = legalLinkFlags(await getPlatformLegal());
   const agency = await rawDb.agencySettings.findFirst({ select: { name: true } });
 
   return (
@@ -51,6 +54,7 @@ export default async function RegisterAdminPage() {
           </Link>
         </p>
         <GuestLocaleSwitcher locale={locale} path="/register/admin" />
+        <PlatformLegalLinks legal={legalFlags} className="mt-3 text-ink-muted" />
       </div>
     </main>
   );

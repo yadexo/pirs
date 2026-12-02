@@ -13,6 +13,8 @@ import { switchAccountAction } from "@/lib/actions/session";
 import { safeNext, describeDestination, resolveDestination, canReach } from "@/lib/login-destination";
 import { resolveLocale } from "@/lib/locale";
 import { GuestLocaleSwitcher } from "@/components/auth/guest-locale-switcher";
+import { PlatformLegalLinks, legalLinkFlags } from "@/components/platform-legal-links";
+import { getPlatformLegal } from "@/lib/legal-texts";
 
 /**
  * The one login screen, for all three surfaces. Where a user lands afterwards
@@ -25,6 +27,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const target = safeNext(next);
   const t = await getTranslations("auth");
   const locale = await resolveLocale();
+  const legalFlags = legalLinkFlags(await getPlatformLegal());
   const path = `/login${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   const ROLE_LABEL: Record<string, string> = {
     PLATFORM_ADMIN: t("roleLabel.PLATFORM_ADMIN"),
@@ -112,6 +115,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </Link>
           </p>
           <GuestLocaleSwitcher locale={locale} path={path} />
+          <PlatformLegalLinks legal={legalFlags} className="mt-3 text-ink-muted" />
         </div>
       </main>
     );
@@ -170,6 +174,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </Link>
         </p>
         <GuestLocaleSwitcher locale={locale} path={path} />
+        <PlatformLegalLinks legal={legalFlags} className="mt-3 text-ink-muted" />
       </div>
     </main>
   );

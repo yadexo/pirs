@@ -4,6 +4,8 @@ import { getOwnedPackages } from "@/lib/client-app-packages";
 import { getBalanceHistory, getClientAppointments, getClientSummary, getRedeemableItems } from "@/lib/client-app-data";
 import { resolveLocale } from "@/lib/locale";
 import { ProfileView } from "./profile-view";
+import { getClinicLegal, getPlatformLegal } from "@/lib/legal-texts";
+import { legalLinkFlags } from "@/components/platform-legal-links";
 
 export default async function ProfilePage({
   params,
@@ -21,7 +23,7 @@ export default async function ProfilePage({
   // theirs on it. ?tab=treatments was the old fourth tab and is now a sheet.
   const tab = sp.tab === "membership" || sp.tab === "settings" ? sp.tab : "items";
 
-  const [summary, orders, appointments, items, billing, balanceHistory, packages, agency, locale] = await Promise.all([
+  const [summary, orders, appointments, items, billing, balanceHistory, packages, agency, locale, legal, platformLegal] = await Promise.all([
     getClientSummary(ctx.db, ctx.customerProfileId),
     ctx.db.order.findMany({
       // A refunded order belongs in the history too — it is the one a client
@@ -46,6 +48,8 @@ export default async function ProfilePage({
     // "Powered by …" is the agency's own white-label name, not a fixed one.
     rawDb.agencySettings.findFirst({ select: { name: true } }),
     resolveLocale(),
+    getClinicLegal(ctx.db),
+    getPlatformLegal(),
   ]);
   if (!summary) return null;
 
@@ -64,6 +68,8 @@ export default async function ProfilePage({
       appVersion="1.0.0"
       platformName={agency?.name ?? ""}
       locale={locale}
+      legal={legal}
+      platformLegal={legalLinkFlags(platformLegal)}
       appointments={appointments.map((a) => ({
         id: a.id,
         serviceId: a.service.id,
