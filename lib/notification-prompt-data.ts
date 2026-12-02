@@ -2,6 +2,7 @@ import "server-only";
 import type { NotificationPromptKind, NotificationPromptSurface } from "@prisma/client";
 import type { TenantDb } from "@/lib/tenant-db";
 import type { PromptHistory } from "@/lib/notification-prompt";
+import { shouldAskOffers } from "@/lib/offers-prompt";
 
 /**
  * The server's half of the notifications prompt: what to remember, and the
@@ -22,13 +23,15 @@ export async function getPromptHistory(db: TenantDb, customerProfileId: string):
       _count: { _all: true },
       _max: { createdAt: true },
     }),
-    db.customerProfile.findFirst({ where: { id: customerProfileId }, select: { marketingConsentChosenAt: true } }),
+    db.customerProfile.findFirst({
+      where: { id: customerProfileId },
+      select: { marketingConsent: true, marketingConsentChosenAt: true, offersPromptSnoozedUntil: true },
+    }),
   ]);
   return {
     declines: declines._count._all,
     lastDeclinedAt: declines._max.createdAt?.toISOString() ?? null,
-    // Set only by the client's own choices, which is exactly "has decided".
-    offersDecided: profile?.marketingConsentChosenAt != null,
+    offersAsk: shouldAskOffers(profile, new Date()),
   };
 }
 

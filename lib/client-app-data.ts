@@ -1,5 +1,6 @@
 import "server-only";
 import type { TenantDb } from "@/lib/tenant-db";
+import { shouldAskOffers } from "@/lib/offers-prompt";
 
 /**
  * Read models for the client app. Everything here is scoped to one merchant
@@ -26,6 +27,8 @@ export interface ClientSummary {
   smsConsent: boolean;
   pushConsent: boolean;
   marketingConsent: boolean;
+  /** Ask about offers once notifications are turned on here (lib/offers-prompt.ts). */
+  offersAsk: boolean;
 }
 
 export interface RedeemableItemRow {
@@ -119,6 +122,7 @@ export async function getClientSummary(db: TenantDb, customerProfileId: string):
     smsConsent: profile.smsConsent,
     pushConsent: profile.pushConsent,
     marketingConsent: profile.marketingConsent,
+    offersAsk: shouldAskOffers(profile, new Date()),
   };
 }
 

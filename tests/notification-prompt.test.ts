@@ -12,7 +12,7 @@ const DAY = 864e5;
 const NOW = Date.parse("2026-11-08T12:00:00Z");
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 
-const declined = (declines: number, daysAgo: number): PromptHistory => ({ declines, lastDeclinedAt: ago(daysAgo), offersDecided: false });
+const declined = (declines: number, daysAgo: number): PromptHistory => ({ declines, lastDeclinedAt: ago(daysAgo), offersAsk: true });
 
 /** An installed app, device undecided, nothing remembered — the first Home visit. */
 const base: PromptInput = {
@@ -63,7 +63,7 @@ describe("who is asked", () => {
   });
 
   it("asks brand-new accounts the same way — nothing is needed but an empty history", () => {
-    expect(pick({ history: { declines: 0, lastDeclinedAt: null, offersDecided: false } })).toEqual({ surface: "sheet", stage: 0 });
+    expect(pick({ history: { declines: 0, lastDeclinedAt: null, offersAsk: true } })).toEqual({ surface: "sheet", stage: 0 });
   });
 
   it("never asks someone who has already granted the device's permission", () => {
@@ -83,7 +83,7 @@ describe("who is asked", () => {
   });
 
   it("whether offers were decided makes no difference to who is asked", () => {
-    expect(pick({ history: { ...NO_HISTORY, offersDecided: true } })).toEqual({ surface: "sheet", stage: 0 });
+    expect(pick({ history: { ...NO_HISTORY, offersAsk: false } })).toEqual({ surface: "sheet", stage: 0 });
   });
 });
 

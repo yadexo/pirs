@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Icon, Sheet } from "@/components/client-app/ui";
 import { Button } from "@/components/client-app/v2";
 import { isIos, isStandalone } from "@/components/client-app/pwa";
-import { clientRecordNotificationPromptAction } from "@/lib/actions/client-app";
+import { clientAnswerOffersPromptAction, clientRecordNotificationPromptAction } from "@/lib/actions/client-app";
 import { choosePrompt, type PromptHistory, type PromptSurface, type PushState } from "@/lib/notification-prompt";
 import { useInAppBookings } from "@/components/in-app-bookings";
 import { bookingKey } from "@/lib/booking-copy";
@@ -157,7 +157,7 @@ export function usePush() {
   }, [read]);
 
   const enable = React.useCallback(
-    async (surface: TapSurface = "SETTINGS", offers?: boolean): Promise<EnableResult> => {
+    async (surface: TapSurface = "SETTINGS"): Promise<EnableResult> => {
       setBusy(true);
       setMessage(null);
       try {
@@ -180,9 +180,9 @@ export function usePush() {
           }));
 
         const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
-        // `offers` is sent only when the prompt showed its box and it was
-        // ticked. Turning notifications on says nothing about offers.
-        const res = await post("subscribe", { endpoint: json.endpoint, keys: json.keys, surface, ...(offers === true ? { offers: true } : {}) });
+        // Turning notifications on says nothing about offers: those are a
+        // separate question, asked afterwards (OffersQuestion below).
+        const res = await post("subscribe", { endpoint: json.endpoint, keys: json.keys, surface });
         if (!res.ok) {
           setMessage(res.error ?? t("failed"));
           return "error";
@@ -239,6 +239,88 @@ const SURFACE: Record<PromptSurface, "SHEET" | "CARD" | "SETTINGS_HELP"> = {
 };
 
 /**
+ * "Also send me offers and discounts?" — asked once notifications are on,
+ * never before and never as part of turning them on (review N-2). Yes is the
+ * only answer that writes consent; Not now (or closing it) leaves offers off
+ * and waits 30 days (lib/offers-prompt.ts).
+ *
+ * A sheet on Home. Inline in Settings, which is already a sheet, so the
+ * question sits under the switch it follows rather than on top of it.
+ */
+function OffersQuestion({
+  merchantSlug,
+  clinicName,
+  inline,
+  onAnswered,
+}: {
+  merchantSlug: string;
+  clinicName: string;
+  inline?: boolean;
+  onAnswered: (answer: "yes" | "not-now") => void;
+}) {
+  const t = useTranslations("clientApp.notifications");
+  const [busy, setBusy] = React.useState(false);
+
+  const answer = async (choice: "yes" | "not-now") => {
+    setBusy(true);
+    try {
+      await clientAnswerOffersPromptAction(merchantSlug, choice);
+    } catch {
+      // Not now is not worth an error; a failed Yes is simply asked again
+      // next time, since nothing was stored.
+    } finally {
+      setBusy(false);
+      onAnswered(choice);
+    }
+  };
+
+  const yes = (
+    <Button variant="primary" disabled={busy} onClick={() => void answer("yes")}>
+      {t("offersYes")}
+    </Button>
+  );
+  const notNow = (
+    <button type="button" className="ca-offers-notnow" disabled={busy} onClick={() => void answer("not-now")}>
+      {t("offersNotNow")}
+    </button>
+  );
+  const body = t("offersBody", { name: clinicName });
+
+  if (inline) {
+    return (
+      <div className="ca-offers-inline" role="group" aria-label={t("offersTitle")}>
+        <p className="ca-pushcard-title">{t("offersTitle")}</p>
+        <p className="ca-pushcard-body">{body}</p>
+        <div className="ca-offers-actions">
+          {yes}
+          {notNow}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <Sheet
+      open
+      onClose={() => void answer("not-now")}
+      title={t("offersTitle")}
+      cta={
+        <div className="ca-offers-actions">
+          {yes}
+          {notNow}
+        </div>
+      }
+    >
+      <div className="ca-pushsheet">
+        <span className="ca-pushsheet-icon" aria-hidden="true">
+          <Icon name="gift" size={28} />
+        </span>
+        <p className="ca-pushsheet-body">{body}</p>
+      </div>
+    </Sheet>
+  );
+}
+
+/**
  * Home: asks a client who hasn't decided to turn notifications on, in the
  * shape that fits — a sheet on the first visit in the installed app, a card
  * after that, a how-to when the device said no. Renders nothing the rest of
@@ -258,9 +340,8 @@ export function NotificationPrompt({ merchantSlug, clinicName, history }: { merc
   // The device just said no to the prompt we put up: say how to undo it, in place.
   const [blockedOn, setBlockedOn] = React.useState<"sheet" | "card" | null>(null);
   const [sheetReady, setSheetReady] = React.useState(false);
-  // Unticked until they tick it. Offers are a separate question from
-  // notifications and get a separate answer.
-  const [wantsOffers, setWantsOffers] = React.useState(false);
+  // Notifications just went on and offers are undecided: ask that next, on its own.
+  const [askOffers, setAskOffers] = React.useState(false);
   const reported = React.useRef(new Set<string>());
 
   React.useEffect(() => {
@@ -303,7 +384,8 @@ export function NotificationPrompt({ merchantSlug, clinicName, history }: { merc
   };
 
   const turnOn = async (on: "sheet" | "card") => {
-    const result = await enable(on === "sheet" ? "SHEET" : "CARD", !history.offersDecided && wantsOffers);
+    const result = await enable(on === "sheet" ? "SHEET" : "CARD");
+    if (result === "on" && history.offersAsk) setAskOffers(true);
     if (result === "denied") {
       report("BLOCKED", on, stage);
       setBlockedOn(on);
@@ -315,16 +397,10 @@ export function NotificationPrompt({ merchantSlug, clinicName, history }: { merc
     setClosed(true);
   };
 
-  // Someone who has already chosen in Settings is told their choice stands.
-  // Anyone else is asked, here, on its own line — never assumed.
-  const offers = history.offersDecided ? (
-    <span>{t("offersDecided")}</span>
-  ) : (
-    <label className="ca-push-offers">
-      <input type="checkbox" checked={wantsOffers} onChange={(event) => setWantsOffers(event.target.checked)} disabled={busy} />
-      <span>{t("offersAsk", { name: clinicName })}</span>
-    </label>
-  );
+  // --- the offers question, once notifications are on ---------------------
+  if (askOffers) {
+    return <OffersQuestion merchantSlug={merchantSlug} clinicName={clinicName} onAnswered={() => setAskOffers(false)} />;
+  }
 
   // --- the sheet -----------------------------------------------------------
   if (blockedOn === "sheet" || (surface === "sheet" && !blockedOn)) {
@@ -356,7 +432,6 @@ export function NotificationPrompt({ merchantSlug, clinicName, history }: { merc
             <Icon name="bell" size={28} />
           </span>
           <p className="ca-pushsheet-body">{blocked ? t("deniedSteps") : t(bookingKey("clientApp.notifications.sheetBody", inAppBookings), { name: clinicName })}</p>
-          {!blocked && <div className="ca-pushsheet-note">{offers}</div>}
           {message && (
             <p className="ca-pushsheet-note" role="alert">
               {message}
@@ -379,7 +454,6 @@ export function NotificationPrompt({ merchantSlug, clinicName, history }: { merc
         <div style={{ flex: 1, minWidth: 0 }}>
           <p className="ca-pushcard-title">{title}</p>
           <p className="ca-pushcard-body">{help ? t("deniedSteps") : t(bookingKey("clientApp.notifications.sheetBody", inAppBookings), { name: clinicName })}</p>
-          {!help && <div className="ca-pushcard-body">{offers}</div>}
           {message && (
             <p className="ca-pushcard-body" role="alert">
               {message}
@@ -401,11 +475,32 @@ export function NotificationPrompt({ merchantSlug, clinicName, history }: { merc
   return null;
 }
 
-/** Profile → Settings: the switch, and a way to prove it works. */
-export function NotificationSettings() {
+/**
+ * Profile → Settings: the switch, and a way to prove it works. Turning it on
+ * asks about offers right under it, when the client hasn't decided yet.
+ */
+export function NotificationSettings({
+  merchantSlug,
+  clinicName,
+  offersAsk,
+  onOffersYes,
+}: {
+  merchantSlug: string;
+  clinicName: string;
+  offersAsk: boolean;
+  /** The surrounding preferences form keeps its own copy of the consents. */
+  onOffersYes?: () => void;
+}) {
   const t = useTranslations("clientApp.notifications");
   const inAppBookings = useInAppBookings();
   const { state, busy, message, enable, disable, sendTest } = usePush();
+  const [askOffers, setAskOffers] = React.useState(false);
+  const [asked, setAsked] = React.useState(false);
+
+  const turnOn = async () => {
+    const result = await enable("SETTINGS");
+    if (result === "on" && offersAsk && !asked) setAskOffers(true);
+  };
 
   const explanation =
     state === "on"
@@ -434,7 +529,7 @@ export function NotificationSettings() {
             aria-checked={state === "on"}
             aria-label={t("switchLabel")}
             className={state === "on" ? "ca-switch on" : "ca-switch"}
-            onClick={state === "on" ? () => void disable() : () => void enable("SETTINGS")}
+            onClick={state === "on" ? () => void disable() : () => void turnOn()}
             disabled={busy}
           >
             <span className="knob" />
@@ -447,6 +542,18 @@ export function NotificationSettings() {
         </button>
       )}
       {message && <p className="ca-pushcard-body">{message}</p>}
+      {askOffers && state === "on" && (
+        <OffersQuestion
+          merchantSlug={merchantSlug}
+          clinicName={clinicName}
+          inline
+          onAnswered={(answer) => {
+            setAskOffers(false);
+            setAsked(true);
+            if (answer === "yes") onOffersYes?.();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -4705,23 +4705,28 @@ html:has(.client-app) body {
   justify-content: center;
 }
 
-/* The "also send me offers" box on the notifications prompt. A real checkbox
-   with its label, big enough to hit: consent has to be a thing someone did. */
-.ca-push-offers {
+/* "Also send me offers and discounts?", asked once notifications are on
+   (components/client-app/push.tsx). Yes is the full-width primary button;
+   "Not now" is a smaller text button under it, still 44px to hit. */
+.ca-offers-actions {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 44px;
-  padding: 6px 0;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--ink);
-  cursor: pointer;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
-.ca-push-offers input {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  accent-color: var(--black);
+.ca-offers-notnow {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ca-offers-inline {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-app);
+  border: 1px solid var(--hairline);
+}
+.ca-offers-inline .ca-offers-actions {
+  margin-top: 12px;
 }

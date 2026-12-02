@@ -22,11 +22,14 @@ export interface PromptHistory {
   declines: number;
   /** ISO time of the latest one, or null if there has never been one. */
   lastDeclinedAt: string | null;
-  /** Whether the client has ever chosen for themselves whether to get offers. */
-  offersDecided: boolean;
+  /**
+   * Whether to ask about offers once notifications are on: never decided, and
+   * no "Not now" in the last 30 days (lib/offers-prompt.ts).
+   */
+  offersAsk: boolean;
 }
 
-export const NO_HISTORY: PromptHistory = { declines: 0, lastDeclinedAt: null, offersDecided: false };
+export const NO_HISTORY: PromptHistory = { declines: 0, lastDeclinedAt: null, offersAsk: true };
 
 /** The states the notifications hook reports for this device (components/client-app/push.tsx). */
 export type PushState = "loading" | "unsupported" | "install-first" | "unconfigured" | "denied" | "off" | "on";

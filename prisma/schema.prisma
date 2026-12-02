@@ -655,6 +655,10 @@ model CustomerProfile {
   /// a new client into offers, but it must never undo a "no" they once gave.
   marketingConsentChosenAt DateTime?
   marketingConsentSource   String?
+  /// "Not now" on the offers question asked after notifications are turned
+  /// on: not asked again before this. Not a decision, so it leaves
+  /// marketingConsentChosenAt alone (lib/offers-prompt.ts).
+  offersPromptSnoozedUntil DateTime?
   emailConsent             Boolean   @default(true)
   smsConsent               Boolean   @default(false)
   pushConsent              Boolean   @default(false)

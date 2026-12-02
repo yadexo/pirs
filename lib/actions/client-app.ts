@@ -38,6 +38,7 @@ import {
 import { setLocaleCookie, type AppLocale } from "@/lib/locale-cookie";
 import { requestOrigin } from "@/lib/request-origin";
 import { recordPromptEvent } from "@/lib/notification-prompt-data";
+import { OFFERS_SNOOZE_MS } from "@/lib/offers-prompt";
 import { recordInstallEvent } from "@/lib/install-nudge-data";
 import { rateLimit } from "@/lib/rate-limit";
 import { addableQuantity, chargeableLine, MAX_CART_QUANTITY, settableQuantity } from "@/lib/cart-quantity";
@@ -1614,6 +1615,29 @@ export async function clientSaveConsentAction(
       marketingConsentChosenAt: new Date(),
       marketingConsentSource: "preferences",
     },
+  });
+  revalidateClient(slug);
+  return { ok: true };
+}
+
+/**
+ * The answer to "Also send me offers and discounts?", asked after the client
+ * turned notifications on (components/client-app/push.tsx).
+ *
+ * Yes is an explicit opt-in, recorded the way the Settings switch records
+ * one. Not now is not an answer: consent stays off, nothing is marked as
+ * decided, and the question waits 30 days (lib/offers-prompt.ts).
+ */
+export async function clientAnswerOffersPromptAction(slug: string, answer: "yes" | "not-now"): Promise<{ ok: true }> {
+  if (!validArgs(args([arg.slug, z.enum(["yes", "not-now"])]), [slug, answer])) throw new InvalidActionArgsError();
+  const { db, user } = await requireCustomerContext();
+  const now = new Date();
+  await db.customerProfile.updateMany({
+    where: { id: user.customerProfileId! },
+    data:
+      answer === "yes"
+        ? { marketingConsent: true, marketingConsentChosenAt: now, marketingConsentSource: "offers-prompt", offersPromptSnoozedUntil: null }
+        : { offersPromptSnoozedUntil: new Date(now.getTime() + OFFERS_SNOOZE_MS) },
   });
   revalidateClient(slug);
   return { ok: true };

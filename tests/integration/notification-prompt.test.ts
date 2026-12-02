@@ -84,7 +84,7 @@ describe("the notifications prompt, on the server", () => {
   describe("what is remembered about a client", () => {
     it("starts empty: a brand-new client has never been asked and has never decided", async () => {
       const c = await newClient(tenantId, "fresh");
-      expect(await getPromptHistory(db, c.profileId)).toEqual({ declines: 0, lastDeclinedAt: null, offersDecided: false });
+      expect(await getPromptHistory(db, c.profileId)).toEqual({ declines: 0, lastDeclinedAt: null, offersAsk: true });
     });
 
     it("counts both kinds of no, with the time of the latest", async () => {
@@ -113,11 +113,13 @@ describe("the notifications prompt, on the server", () => {
       expect((await getPromptHistory(db, b.profileId)).declines).toBe(0);
     });
 
-    it("reports offers as decided only once the client has chosen for themselves", async () => {
+    it("asks about offers only until the client has chosen for themselves, or while Not now is still waiting", async () => {
       const undecided = await newClient(tenantId, "offers-undecided");
       const decided = await newClient(tenantId, "offers-decided", { marketingConsentChosenAt: new Date(), marketingConsentSource: "preferences" });
-      expect((await getPromptHistory(db, undecided.profileId)).offersDecided).toBe(false);
-      expect((await getPromptHistory(db, decided.profileId)).offersDecided).toBe(true);
+      expect((await getPromptHistory(db, undecided.profileId)).offersAsk).toBe(true);
+      expect((await getPromptHistory(db, decided.profileId)).offersAsk).toBe(false);
+      const snoozed = await newClient(tenantId, "offers-snoozed", { offersPromptSnoozedUntil: new Date(Date.now() + 60_000) });
+      expect((await getPromptHistory(db, snoozed.profileId)).offersAsk).toBe(false);
     });
   });
 

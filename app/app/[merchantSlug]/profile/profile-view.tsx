@@ -449,6 +449,7 @@ export function ProfileView({
         open={sheet === "notifications"}
         onClose={() => setSheet(null)}
         merchantSlug={merchantSlug}
+        merchantName={merchantName}
         summary={summary}
         onSaved={() => {
           setSheet(null);
@@ -815,12 +816,14 @@ function NotificationsSheet({
   open,
   onClose,
   merchantSlug,
+  merchantName,
   summary,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   merchantSlug: string;
+  merchantName: string;
   summary: ClientSummary;
   onSaved: () => void;
 }) {
@@ -872,7 +875,14 @@ function NotificationsSheet({
         </button>
       }
     >
-      <NotificationSettings />
+      <NotificationSettings
+        merchantSlug={merchantSlug}
+        clinicName={merchantName}
+        offersAsk={summary.offersAsk}
+        // A Yes is already stored; tick the row too, so saving this sheet
+        // afterwards cannot write the old "off" back over it.
+        onOffersYes={() => setState((s) => ({ ...s, marketingConsent: true }))}
+      />
       {rows.map(([key, label]) => (
         <button key={key} className={`optrow ${state[key] ? "on" : ""}`} onClick={() => setState((s) => ({ ...s, [key]: !s[key] }))}>
           <span className="rad" />
