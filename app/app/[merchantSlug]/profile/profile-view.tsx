@@ -9,7 +9,7 @@ import { NotificationSettings } from "@/components/client-app/push";
 import { MyItems, type ClientItem } from "./my-items";
 import type { BalanceChange } from "@/lib/client-app-data";
 import type { OwnedPackage } from "@/lib/client-app-packages";
-import { Sheet, Icon, EmptyState, money, useToast } from "@/components/client-app/ui";
+import { Sheet, Icon, EmptyState, money, useToast, useAppLocale } from "@/components/client-app/ui";
 import { SegmentedControl } from "@/components/client-app/v2";
 import { signOutOfClinicAction } from "@/lib/actions/session";
 import {
@@ -153,8 +153,9 @@ export function ProfileView({
   const [deleteText, setDeleteText] = React.useState("");
 
   // Both pinned to one locale and the clinic's zone — see lib/client-format.ts.
-  const date = (iso: string) => formatDay(iso, timeZone);
-  const time = (iso: string) => formatTime(iso, timeZone);
+  const fmtLocale = useAppLocale();
+  const date = (iso: string) => formatDay(iso, timeZone, fmtLocale);
+  const time = (iso: string) => formatTime(iso, timeZone, fmtLocale);
 
   function go(next: string) {
     router.push(`${base}/profile${next === "items" ? "" : `?tab=${next}`}`);
@@ -244,7 +245,7 @@ export function ProfileView({
                     </span>
                   </div>
                   <span style={{ marginLeft: "auto", flex: "none", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-                    <span className={`status-pill ${a.upcoming ? "dark" : ""}`}>{a.status}</span>
+                    <span className={`status-pill ${a.upcoming ? "dark" : ""}`}>{tp(`appointmentStatus.${a.status}`)}</span>
                     {a.upcoming && (
                       <span style={{ display: "flex", gap: 10 }}>
                         <button
@@ -485,7 +486,7 @@ export function ProfileView({
             <div key={row.id} className="optrow">
               <span style={{ flex: 1 }}>
                 <b style={{ fontSize: 15 }}>
-                  {row.headline} {tp("byClinic", { name: merchantName })}
+                  {tp(`balance.${row.kind}.${row.event}`)} {tp("byClinic", { name: merchantName })}
                 </b>
                 {row.reason && (
                   <>

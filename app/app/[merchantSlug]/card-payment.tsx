@@ -68,6 +68,7 @@ export function CardPayment({
   onCancel: () => void;
 }) {
   const t = useTranslations("clientApp.checkout");
+  const locale = useLocale();
   if (!payment.publishableKey) {
     return (
       <p style={{ color: "var(--danger)", fontSize: "var(--small-size)", padding: "12px 0" }}>{t("paymentsNotSetUp")}</p>
@@ -78,6 +79,8 @@ export function CardPayment({
       stripe={stripeFor(payment.publishableKey, payment.stripeAccountId)}
       options={{
         clientSecret: payment.clientSecret,
+        // Stripe's own labels and errors in the app's language, not the browser's.
+        locale: locale === "nl" ? "nl" : "en",
         appearance: {
           theme: "flat",
           variables: {
@@ -181,7 +184,7 @@ function PayForm({
           }}
         />
         <span className="or">
-          <i /> or <i />
+          <i /> {t("or")} <i />
         </span>
       </div>
 

@@ -293,7 +293,7 @@ describe("membership benefits at checkout", () => {
 
     expect(await clientCartExtrasAction()).toEqual({
       creditCents: 2_500,
-      discount: { title: "Glow Monthly member price", source: "MEMBERSHIP", discountCents: 2_000 },
+      discount: { title: "Glow Monthly member price", source: "MEMBERSHIP", planName: "Glow Monthly", discountCents: 2_000 },
       memberDiscountNotApplicable: null,
     });
   });
@@ -330,7 +330,7 @@ describe("membership benefits at checkout", () => {
 
       const extras = await clientCartExtrasAction();
       expect(extras.discount).toBeNull();
-      expect(extras.memberDiscountNotApplicable).toMatch(/applies to products/i);
+      expect(extras.memberDiscountNotApplicable).toBe("products");
 
       const res = await clientCheckoutAction(SLUG, null);
       if ("error" in res) throw new Error(res.error);

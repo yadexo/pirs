@@ -21,7 +21,8 @@ export interface HomeSections {
   /** Wallet strip. */
   creditCents: number;
   points: number;
-  membershipLabel: string;
+  /** The client's plan, or null when they have none (the app says "Not a member" in their language). */
+  membershipLabel: string | null;
   /** Featured offers: running now, for everyone. */
   offers: { id: string; title: string; scope: string | null; endsAt: string; imageUrl: string | null; discountLabel: string | null }[];
   /** Just for you: this client's own offer, if the clinic gave them one. */
@@ -117,7 +118,7 @@ export async function getHomeSections(
     address,
     creditCents: profile?.accountCreditBalanceCents ?? 0,
     points,
-    membershipLabel: profile?.memberships[0]?.membershipPlan.name ?? "NOT A MEMBER",
+    membershipLabel: profile?.memberships[0]?.membershipPlan.name ?? null,
     offers: promotions
       .filter((p) => p.customerProfileId === null)
       .map((p) => ({

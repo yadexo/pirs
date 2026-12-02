@@ -201,10 +201,10 @@ export function RewardsView({
                   <Icon name={EARN_ICONS[r.key] ?? "sparkle"} size={20} />
                 </span>
                 <span className="txt">
-                  <b>{r.title}</b>
-                  {r.subtitle && <span>{r.subtitle}</span>}
+                  <b>{t(`earn.${r.key}`)}</b>
+                  {r.key === "purchase" && <span>{t("earnPurchaseSub", { count: r.points, unit: fmtMoney(100) })}</span>}
                 </span>
-                <span className="badge">{r.badge}</span>
+                <span className="badge">{t("pointsBadge", { count: r.points })}</span>
                 <Icon name="chevR" size={20} />
               </button>
             ))}

@@ -28,7 +28,7 @@ describe("the cart badge", () => {
     expect(SHELL).toMatch(/bump > 0 && "bump"/);
     expect(SHELL).toMatch(/cartBadgeText\(count\)/);
     expect(SHELL).toMatch(/t\("cart\.labelWithCount", \{ count \}\)/);
-    for (const messages of [nl, en]) expect((messages.clientApp.cart as Record<string, string>).labelWithCount).toContain("#");
+    for (const messages of [nl, en]) expect((messages.clientApp.cart as unknown as Record<string, string>).labelWithCount).toContain("#");
   });
 
   it("bounces with transform only, and not at all for reduced motion", () => {

@@ -275,7 +275,16 @@
       "showAtDesk": "Toon dit bij de balie. Eenmalig te gebruiken.",
       "pointsEarned": "+{count} punten",
       "joinMe": "Doe mee",
-      "referralLinkCopied": "Verwijzingslink gekopieerd"
+      "referralLinkCopied": "Verwijzingslink gekopieerd",
+      "earn": {
+        "referral": "Nodig een vriend uit",
+        "purchase": "Koop in de app",
+        "visit": "Kom langs in de kliniek",
+        "review": "Schrijf een review op Google",
+        "birthday": "Verjaardagsbonus"
+      },
+      "earnPurchaseSub": "{count, plural, one {# punt} other {# punten}} per {unit} besteed",
+      "pointsBadge": "+{count, plural, one {# punt} other {# punten}}"
     },
     "myItems": {
       "statusLabel": {
@@ -312,7 +321,8 @@
       "sessionsArrive": "De sessies komen bij hun Mijn items terecht, met dezelfde behandelingen en dezelfde einddatum.",
       "cannotBeUndone": "Dit kan niet ongedaan worden gemaakt.",
       "youllHaveLeft": "{count, plural, one {Je houdt # sessie over.} other {Je houdt # sessies over.}}",
-      "sessionsGiven": "{count, plural, one {# sessie gegeven} other {# sessies gegeven}}"
+      "sessionsGiven": "{count, plural, one {# sessie gegeven} other {# sessies gegeven}}",
+      "contactPlaceholder": "naam@voorbeeld.nl"
     },
     "clinicFinder": {
       "appName": "Jouw kliniek-app",
@@ -465,7 +475,28 @@
       "offersAndPromotions": "Aanbiedingen en promoties",
       "appointmentRemindersNote": "Afspraakherinneringen worden altijd verstuurd — dit uitschakelen stopt alleen marketing.",
       "appointmentCancelled": "Afspraak geannuleerd",
-      "membershipCancelled": "Lidmaatschap opgezegd"
+      "membershipCancelled": "Lidmaatschap opgezegd",
+      "balance": {
+        "credit": {
+          "added": "Tegoed toegevoegd",
+          "removed": "Tegoed afgeschreven",
+          "expired": "Tegoed verlopen",
+          "membership": "Tegoed van je lidmaatschap"
+        },
+        "points": {
+          "added": "Punten toegevoegd",
+          "removed": "Punten afgeschreven",
+          "expired": "Punten verlopen",
+          "membership": "Punten van je lidmaatschap"
+        }
+      },
+      "appointmentStatus": {
+        "REQUESTED": "Aangevraagd",
+        "CONFIRMED": "Bevestigd",
+        "COMPLETED": "Afgerond",
+        "CANCELLED": "Geannuleerd",
+        "NO_SHOW": "Niet verschenen"
+      }
     },
     "shop": {
       "sections": {
@@ -581,7 +612,13 @@
       "offer": "AANBIEDING",
       "rewardApplied": "{name} toegepast",
       "remove": "Verwijderen",
-      "pointsCost": "{count} punten"
+      "pointsCost": "{count} punten",
+      "memberPriceTitle": "{plan} ledenprijs",
+      "memberNote": {
+        "services": "De korting van je lidmaatschap geldt voor behandelingen, dus niet voor deze artikelen.",
+        "products": "De korting van je lidmaatschap geldt voor producten, dus niet voor deze artikelen.",
+        "none": "De korting van je lidmaatschap geldt niet voor deze artikelen."
+      }
     },
     "search": "Zoeken",
     "searchSheet": {
@@ -617,14 +654,17 @@
       "yourPoints": "Jouw punten",
       "nextReward": "Volgende beloning",
       "pointsToGo": "{count, plural, one {Nog # punt te gaan} other {Nog # punten te gaan}}",
-      "pointsCount": "{count} punten"
+      "pointsCount": "{count} punten",
+      "membershipTag": "LIDMAATSCHAP",
+      "notAMember": "GEEN LID"
     },
     "checkout": {
       "pay": "Betaal {amount}",
       "payAndBecomeMember": "Betaal {amount} en word lid",
       "checkPaymentDetails": "Controleer je betaalgegevens.",
       "paymentFailed": "Deze betaling is niet gelukt. Probeer een andere methode.",
-      "paymentsNotSetUp": "De betalingen van deze kliniek zijn nog niet volledig ingesteld. Betaal alsjeblieft bij de kliniek."
+      "paymentsNotSetUp": "De betalingen van deze kliniek zijn nog niet volledig ingesteld. Betaal alsjeblieft bij de kliniek.",
+      "or": "of"
     },
     "membership": {
       "pricePerPeriod": "€ {amount} per {period, select, MONTHLY {maand} ANNUAL {jaar} other {periode}}",
@@ -703,6 +743,22 @@
     "unavailable": {
       "title": "Tijdelijk niet beschikbaar",
       "body": "De app van {name} is op dit moment niet beschikbaar. Probeer het later opnieuw."
+    },
+    "ui": {
+      "working": "Bezig",
+      "add": "Toevoegen",
+      "addItem": "{name} toevoegen",
+      "qrCode": "QR-code",
+      "back": "Terug",
+      "close": "Sluiten",
+      "decrease": "Eén minder",
+      "increase": "Eén meer",
+      "member": "LID",
+      "membersPay": "Leden betalen {price}",
+      "popular": "Populair",
+      "new": "Nieuw",
+      "percentOff": "{percent}% korting",
+      "mainNav": "Hoofdmenu"
     }
   },
   "portal": {

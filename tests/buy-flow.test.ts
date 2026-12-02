@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { cartTotals } from "@/lib/cart-totals";
-import { formatDay, formatTime, formatShortDay, formatWeekday, formatNumber, APP_LOCALE } from "@/lib/client-format";
+import { formatDay, formatTime, formatShortDay, formatWeekday, formatNumber, INTL_LOCALE } from "@/lib/client-format";
 
 /**
  * The buy flow's promises to a client: that the button says what it costs,
@@ -124,26 +124,27 @@ describe("Credit is called Credit", () => {
 describe("dates and numbers the server and the phone both render", () => {
   const iso = "2026-08-22T13:00:00.000Z";
 
-  it("are pinned to one locale, so Node and the browser agree", () => {
-    expect(APP_LOCALE).toBe("en-GB");
+  it("are pinned to one locale per language, so Node and the browser agree", () => {
+    expect(INTL_LOCALE).toEqual({ en: "en-GB", nl: "nl-NL" });
     // The bug this prevents: toLocaleTimeString([]) gave "15:00" on the
     // server and "03:00 PM" in Chrome, and React threw the tree away (#418).
-    expect(formatTime(iso, "Europe/Amsterdam")).toBe("15:00");
-    expect(formatDay(iso, "Europe/Amsterdam")).toBe("22 Aug 2026");
-    expect(formatShortDay(iso, "Europe/Amsterdam")).toBe("22 Aug");
-    expect(formatWeekday(iso, "Europe/Amsterdam")).toBe("Sat 22 Aug");
-    expect(formatNumber(1234)).toBe("1,234");
+    expect(formatTime(iso, "Europe/Amsterdam", "en")).toBe("15:00");
+    expect(formatTime(iso, "Europe/Amsterdam", "nl")).toBe("15:00");
+    expect(formatDay(iso, "Europe/Amsterdam", "en")).toBe("22 Aug 2026");
+    expect(formatShortDay(iso, "Europe/Amsterdam", "en")).toBe("22 Aug");
+    expect(formatWeekday(iso, "Europe/Amsterdam", "en")).toBe("Sat 22 Aug");
+    expect(formatNumber(1234, "en")).toBe("1,234");
   });
 
   it("are in the clinic's time zone, not the phone's", () => {
     // Same instant, two clinics: each client is told when to be there.
-    expect(formatTime(iso, "Europe/Amsterdam")).toBe("15:00");
-    expect(formatTime(iso, "America/New_York")).toBe("09:00");
+    expect(formatTime(iso, "Europe/Amsterdam", "en")).toBe("15:00");
+    expect(formatTime(iso, "America/New_York", "en")).toBe("09:00");
   });
 
   it("fall back to a fixed zone rather than the machine's", () => {
-    expect(formatTime(iso, null)).toBe(formatTime(iso, "Europe/Amsterdam"));
-    expect(formatTime(iso, "")).toBe(formatTime(iso, "Europe/Amsterdam"));
+    expect(formatTime(iso, null, "en")).toBe(formatTime(iso, "Europe/Amsterdam", "en"));
+    expect(formatTime(iso, "", "en")).toBe(formatTime(iso, "Europe/Amsterdam", "en"));
   });
 
   it("are the only way the client app formats a date or a number", () => {

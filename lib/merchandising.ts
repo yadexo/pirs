@@ -45,7 +45,14 @@ export function isNew(createdAt: Date, now: Date = new Date(), windowDays = NEW_
   return now.getTime() - createdAt.getTime() <= windowDays * 86_400_000;
 }
 
-export type CardTag = { kind: "brand"; label: string } | { kind: "photo"; label: string };
+/**
+ * A live discount: a whole percentage the app words itself ("20% off",
+ * "20% korting"), or the promotion's own title as the clinic wrote it.
+ */
+export type OfferLabel = { percent: number } | { title: string };
+
+/** Data, not words: the app turns these into "Popular" / "Populair" and so on. */
+export type CardTag = { kind: "brand"; offer: OfferLabel } | { kind: "photo"; badge: "popular" | "new" };
 
 /**
  * One tag per card, and this is the order.
@@ -54,10 +61,10 @@ export type CardTag = { kind: "brand"; label: string } | { kind: "photo"; label:
  * what the client pays. "Popular" beats "New" because a thing can be both and
  * the stronger claim is the one somebody else already bought.
  */
-export function cardTag(input: { offerLabel?: string | null; popular?: boolean; isNew?: boolean }): CardTag | null {
-  if (input.offerLabel) return { kind: "brand", label: input.offerLabel };
-  if (input.popular) return { kind: "photo", label: "Popular" };
-  if (input.isNew) return { kind: "photo", label: "New" };
+export function cardTag(input: { offerLabel?: OfferLabel | null; popular?: boolean; isNew?: boolean }): CardTag | null {
+  if (input.offerLabel) return { kind: "brand", offer: input.offerLabel };
+  if (input.popular) return { kind: "photo", badge: "popular" };
+  if (input.isNew) return { kind: "photo", badge: "new" };
   return null;
 }
 
@@ -65,12 +72,12 @@ export function cardTag(input: { offerLabel?: string | null; popular?: boolean; 
  * The short label for a discount: "20% off" when the promotion is a straight
  * percentage, otherwise the promotion's own title, which the clinic wrote.
  */
-export function offerLabel(listCents: number, payingCents: number, title: string | null): string | null {
+export function offerLabel(listCents: number, payingCents: number, title: string | null): OfferLabel | null {
   if (!title || payingCents >= listCents) return null;
   const percent = Math.round(((listCents - payingCents) / listCents) * 100);
   // Only when it lands on a whole, believable percentage — "23% off" from a
   // rounding artefact reads as a trick.
-  return percent > 0 && percent % 5 === 0 ? `${percent}% off` : title;
+  return percent > 0 && percent % 5 === 0 ? { percent } : { title };
 }
 
 export interface PricedItem {
@@ -83,7 +90,7 @@ export interface PricedItem {
   /** For a non-member: what they would pay as a member. Null for members. */
   memberPriceCents: number | null;
   /** The label for a live discount on this item, if any. */
-  offerLabel: string | null;
+  offerLabel: OfferLabel | null;
 }
 
 export interface PlanRates {

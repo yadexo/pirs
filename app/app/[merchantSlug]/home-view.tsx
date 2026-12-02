@@ -2,14 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useBasePath } from "./base-path";
-import { Icon, money, useToast } from "@/components/client-app/ui";
+import { Icon, useToast, useMoney, useAppLocale } from "@/components/client-app/ui";
 import { NotificationPrompt } from "@/components/client-app/push";
 import { InstallNudge } from "@/components/client-app/install-nudge";
 import { InstallWelcome } from "@/components/client-app/install-welcome";
 import type { NudgeHistory } from "@/lib/install-nudge";
-import { Button, ProductCard, Tag } from "@/components/client-app/v2";
+import { Button, CardTagChip, ProductCard, Tag } from "@/components/client-app/v2";
 import { useCart } from "./cart-context";
 import { clientAddToCartAction } from "@/lib/actions/client-app";
 import type { HomeSections, ShopCard } from "@/lib/client-app-home";
@@ -67,8 +67,8 @@ export function HomeView({
   const t = useTranslations("clientApp.home");
   const tc = useTranslations("clientApp");
   const tm = useTranslations("clientApp.membership");
-  const locale = useLocale();
-  const fmtMoney = React.useCallback((cents: number) => money(cents, currency, locale === "nl" ? "nl" : "en"), [currency, locale]);
+  const locale = useAppLocale();
+  const fmtMoney = useMoney(currency);
 
   const add = React.useCallback(
     async (kind: "SERVICE" | "PRODUCT", id: string) => {
@@ -104,7 +104,7 @@ export function HomeView({
                 name={c.name}
                 meta={c.meta}
                 imageUrl={c.imageUrl}
-                tags={c.tag && <Tag kind={c.tag.kind}>{c.tag.label}</Tag>}
+                tags={c.tag && <CardTagChip tag={c.tag} />}
                 cents={c.viewerPriceCents}
                 currency={currency}
                 wasCents={c.wasCents}
@@ -167,7 +167,7 @@ export function HomeView({
                 <div className="info">
                   <b>{b.name}</b>
                   <span>
-                    {formatShortDay(b.lastBoughtAt, timeZone)} · {fmtMoney(b.lastPaidCents)}
+                    {formatShortDay(b.lastBoughtAt, timeZone, locale)} · {fmtMoney(b.lastPaidCents)}
                   </span>
                 </div>
                 <div className="acts">
@@ -209,7 +209,7 @@ export function HomeView({
                   {o.discountLabel && <span className="disc">{o.discountLabel}</span>}
                 </span>
                 <b>{o.title}</b>
-                <span className="meta">{t("offerMeta", { scope: o.scope || "none", date: formatShortDay(o.endsAt, timeZone) })}</span>
+                <span className="meta">{t("offerMeta", { scope: o.scope || "none", date: formatShortDay(o.endsAt, timeZone, locale) })}</span>
               </button>
             ))}
           </div>
@@ -223,7 +223,7 @@ export function HomeView({
       <section className="v2-sec" key="pitch">
         <div className="v2-pitch">
           <div className="top">
-            <Tag kind="soft">MEMBERSHIP</Tag>
+            <Tag kind="soft">{t("membershipTag")}</Tag>
             <span className="price">
               <b className="tabular">{fmtMoney(sections.membershipPitch.priceCents)}</b>
               <span>{sections.membershipPitch.interval === "month" ? t("perMonth") : t("perYear")}</span>
@@ -305,7 +305,7 @@ export function HomeView({
         </button>
         <div className="side">
           <button type="button" className="chip" onClick={() => router.push(`${base}/profile?tab=membership`)}>
-            {sections.membershipLabel}
+            {sections.membershipLabel ?? t("notAMember")}
           </button>
           <button type="button" className="chip points" onClick={() => router.push(`${base}/rewards`)}>
             <Icon name="star" size={14} />

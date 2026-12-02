@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { Sheet, useToast } from "@/components/client-app/ui";
+import { Sheet, useToast, useAppLocale } from "@/components/client-app/ui";
 import { getBookingOptionsForServiceAction, getClientSlotsAction, clientBookAction, clientOrderStatusAction, clientAbandonOrderAction } from "@/lib/actions/client-app";
 import { CardPayment, type PaymentHandoff } from "../card-payment";
 import { formatTime, formatWeekday } from "@/lib/client-format";
+import type { AppLocale } from "@/lib/locale-cookie";
 import { useClinicTimeZone } from "../base-path";
 /** All this sheet needs of a treatment; the shop's cards carry much more. */
 export interface BookableService {
@@ -46,6 +47,7 @@ export function BookingSheet({
   onBooked: () => void;
 }) {
   const timeZone = useClinicTimeZone();
+  const locale = useAppLocale();
   const { toast } = useToast();
   const t = useTranslations("clientApp.booking");
   const [options, setOptions] = React.useState<Options | null>(null);
@@ -145,7 +147,7 @@ export function BookingSheet({
     setDeposit(null);
   }
 
-  const days = (options?.days ?? []).map((iso) => ({ iso, label: dayLabel(iso) }));
+  const days = (options?.days ?? []).map((iso) => ({ iso, label: dayLabel(iso, locale) }));
 
   return (
     <Sheet
@@ -200,7 +202,7 @@ export function BookingSheet({
             <div className="chipsel">
               {slots.map((s) => (
                 <button key={s} className={`schip ${slot === s ? "on" : ""}`} onClick={() => setSlot(s)}>
-                  {formatTime(s, timeZone)}
+                  {formatTime(s, timeZone, locale)}
                 </button>
               ))}
             </div>
@@ -245,6 +247,6 @@ export function BookingSheet({
  * "Thu 19 Nov" for a calendar day. Formatted as a date in UTC, because the
  * day is already the clinic's: reading it in any real zone could move it.
  */
-function dayLabel(day: string) {
-  return formatWeekday(new Date(`${day}T12:00:00Z`), "UTC");
+function dayLabel(day: string, locale: AppLocale) {
+  return formatWeekday(new Date(`${day}T12:00:00Z`), "UTC", locale);
 }

@@ -345,19 +345,20 @@ describe("client app -> clinic portal round trip", () => {
     }
   });
 
-  it("labels points in the clinic's own currency", async () => {
-    const data = await getRewardsData(db, "GBP");
-    expect(data.earnRules.find((r) => r.key === "purchase")!.subtitle).toBe("1 point per £1 spent");
+  it("says what a purchase earns per unit of the clinic's own currency", async () => {
+    // The app words it ("1 point per £1 spent") with the clinic's currency: rewards-view.tsx, fmtMoney(100).
+    const data = await getRewardsData(db);
+    expect(data.earnRules.find((r) => r.key === "purchase")).toEqual({ key: "purchase", points: 1 });
   });
 
   it("shows the Google review row only once the clinic sets a link, and pays the bonus once", async () => {
     await rawDb.loyaltyProgramme.update({ where: { tenantId }, data: { reviewPoints: 80 } });
-    expect((await getRewardsData(db, "GBP")).earnRules.some((r) => r.key === "review")).toBe(false);
+    expect((await getRewardsData(db)).earnRules.some((r) => r.key === "review")).toBe(false);
     expect(await clientReviewAction(SLUG)).toMatchObject({ error: expect.any(String) });
 
     await rawDb.tenantSettings.update({ where: { tenantId }, data: { googleReviewUrl: "https://g.page/r/test/review" } });
-    const row = (await getRewardsData(db, "GBP")).earnRules.find((r) => r.key === "review");
-    expect(row).toMatchObject({ badge: "+80 Points", url: "https://g.page/r/test/review" });
+    const row = (await getRewardsData(db)).earnRules.find((r) => r.key === "review");
+    expect(row).toEqual({ key: "review", points: 80, url: "https://g.page/r/test/review" });
 
     const before = (await db.customerProfile.findFirst({ where: { id: customerProfileId } }))!.loyaltyPointsBalance;
     expect(await clientReviewAction(SLUG)).toEqual({ ok: true, points: 80 });

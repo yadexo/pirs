@@ -81,8 +81,10 @@ export function CartSheet({
   const [credit, setCredit] = React.useState(0);
   const [useCredit, setUseCredit] = React.useState(true);
   /** What the server says this basket is discounted by, if anything. */
-  const [autoDiscount, setAutoDiscount] = React.useState<{ title: string; source: string; discountCents: number } | null>(null);
-  const [memberNote, setMemberNote] = React.useState<string | null>(null);
+  const [autoDiscount, setAutoDiscount] = React.useState<{ title: string; source: string; planName?: string; discountCents: number } | null>(null);
+  // A plan's discount is worded here, in the client's language; a promotion keeps the title the clinic gave it.
+  const discountTitle = autoDiscount ? (autoDiscount.source === "MEMBERSHIP" && autoDiscount.planName ? t("memberPriceTitle", { plan: autoDiscount.planName }) : autoDiscount.title) : "";
+  const [memberNote, setMemberNote] = React.useState<"services" | "products" | "none" | null>(null);
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<{ orderNumber: string } | null>(null);
@@ -323,7 +325,7 @@ export function CartSheet({
               ))}
               {autoDiscount && (
                 <div className="line off">
-                  <span>{autoDiscount.title}</span>
+                  <span>{discountTitle}</span>
                   <b className="tabular">−{fmtMoney(autoDiscount.discountCents)}</b>
                 </div>
               )}
@@ -346,12 +348,12 @@ export function CartSheet({
             <div className="v2-saving">
               <Tag kind="soft">{autoDiscount.source === "MEMBERSHIP" ? t("member") : t("offer")}</Tag>
               <span>
-                {autoDiscount.title} · −{fmtMoney(autoDiscount.discountCents)}
+                {discountTitle} · −{fmtMoney(autoDiscount.discountCents)}
               </span>
             </div>
           )}
 
-          {memberNote && <p className="v2-note">{memberNote}</p>}
+          {memberNote && <p className="v2-note">{t(`memberNote.${memberNote}`)}</p>}
 
           <div className="v2-totals">
             <div className="row total">

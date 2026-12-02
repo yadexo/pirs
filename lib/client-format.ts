@@ -13,53 +13,61 @@
  * the time they have to be there, not the time it is for them.
  */
 
-/** One locale for the whole app, so the server and the phone agree. */
-export const APP_LOCALE = "en-GB";
+import type { AppLocale } from "@/lib/locale-cookie";
+
+/**
+ * The formatting locale for each app language. English stays British English
+ * ("22 Aug", 24-hour), Dutch is Dutch ("22 aug", "za 22 aug"). Always the
+ * client's language as the server resolved it (next-intl), never the phone's
+ * own setting, so the server and the phone write the same thing.
+ */
+export const INTL_LOCALE: Record<AppLocale, string> = { en: "en-GB", nl: "nl-NL" };
 
 /** Used when a clinic has no time zone set. */
 export const FALLBACK_TIME_ZONE = "Europe/Amsterdam";
 
 const dayCache = new Map<string, Intl.DateTimeFormat>();
-function formatter(key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  let f = dayCache.get(key);
+function formatter(locale: AppLocale, key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const cacheKey = `${locale}:${key}`;
+  let f = dayCache.get(cacheKey);
   if (!f) {
-    f = new Intl.DateTimeFormat(APP_LOCALE, options);
-    dayCache.set(key, f);
+    f = new Intl.DateTimeFormat(INTL_LOCALE[locale], options);
+    dayCache.set(cacheKey, f);
   }
   return f;
 }
 
 const zone = (timeZone?: string | null) => timeZone || FALLBACK_TIME_ZONE;
 
-/** "22 Aug" — for a shelf label or an offer's end date. */
-export function formatShortDay(iso: string | Date, timeZone?: string | null): string {
+/** "22 Aug" / "22 aug": for a shelf label or an offer's end date. */
+export function formatShortDay(iso: string | Date, timeZone: string | null | undefined, locale: AppLocale): string {
   const tz = zone(timeZone);
-  return formatter(`short:${tz}`, { day: "numeric", month: "short", timeZone: tz }).format(new Date(iso));
+  return formatter(locale, `short:${tz}`, { day: "numeric", month: "short", timeZone: tz }).format(new Date(iso));
 }
 
-/** "22 Aug 2026" — for anything a client may need to quote back. */
-export function formatDay(iso: string | Date, timeZone?: string | null): string {
+/** "22 Aug 2026" / "22 aug 2026": for anything a client may need to quote back. */
+export function formatDay(iso: string | Date, timeZone: string | null | undefined, locale: AppLocale): string {
   const tz = zone(timeZone);
-  return formatter(`day:${tz}`, { day: "numeric", month: "short", year: "numeric", timeZone: tz }).format(new Date(iso));
+  return formatter(locale, `day:${tz}`, { day: "numeric", month: "short", year: "numeric", timeZone: tz }).format(new Date(iso));
 }
 
-/** "15:00", always 24-hour: the clinic's own way of writing an appointment. */
-export function formatTime(iso: string | Date, timeZone?: string | null): string {
+/** "15:00", always 24-hour in both languages: the clinic's own way of writing an appointment. */
+export function formatTime(iso: string | Date, timeZone: string | null | undefined, locale: AppLocale): string {
   const tz = zone(timeZone);
-  return formatter(`time:${tz}`, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(new Date(iso));
+  return formatter(locale, `time:${tz}`, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz }).format(new Date(iso));
 }
 
-/** "Mon 22 Aug" — the label on a day in the booking picker. */
-export function formatWeekday(iso: string | Date, timeZone?: string | null): string {
+/** "Sat 22 Aug" / "za 22 aug": the label on a day in the booking picker. */
+export function formatWeekday(iso: string | Date, timeZone: string | null | undefined, locale: AppLocale): string {
   const tz = zone(timeZone);
-  return formatter(`wd:${tz}`, { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(new Date(iso));
+  return formatter(locale, `wd:${tz}`, { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(new Date(iso));
 }
 
-/** "1,234" — pinned, because a phone set to Dutch would write "1.234". */
-export function formatNumber(value: number): string {
-  return new Intl.NumberFormat(APP_LOCALE).format(value);
+/** "1,234" / "1.234". */
+export function formatNumber(value: number, locale: AppLocale): string {
+  return new Intl.NumberFormat(INTL_LOCALE[locale]).format(value);
 }
 
-/* Money stays in components/client-app/ui.tsx: its locale is "en" and must
-   not become "en-GB", which writes a US price as "US$49.00". That one is
-   already pinned, which is all hydration asks of it. */
+/* Money is formatted by money() in components/client-app/ui.tsx, with the
+   same required locale. It uses "en", not "en-GB", which would write a US
+   price as "US$49.00". */

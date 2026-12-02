@@ -453,14 +453,14 @@ export async function clientSetCartQtyAction(
 export async function clientCartExtrasAction(): Promise<{
   creditCents: number;
   /** What the basket is actually being discounted by, and by how much. */
-  discount: { title: string; source: "PROMOTION" | "MEMBERSHIP"; discountCents: number } | null;
+  discount: { title: string; source: "PROMOTION" | "MEMBERSHIP"; planName?: string; discountCents: number } | null;
   /**
    * The client has a plan whose discounts cover nothing in this basket — a
    * treatment rate with only products in the cart, or the other way round.
    * Said plainly, because a member being charged full price is exactly the
    * moment to explain why rather than advertise a price they won't get.
    */
-  memberDiscountNotApplicable: string | null;
+  memberDiscountNotApplicable: "services" | "products" | "none" | null;
 }> {
   const { db, user } = await requireCustomerContext();
 
@@ -493,13 +493,13 @@ export async function clientCartExtrasAction(): Promise<{
 
   return {
     creditCents,
-    discount: applied ? { title: applied.title, source: applied.source, discountCents: applied.discountCents } : null,
+    discount: applied ? { title: applied.title, source: applied.source, planName: applied.planName, discountCents: applied.discountCents } : null,
     memberDiscountNotApplicable: planCoversNothingHere
       ? member.every((c) => c.appliesToKind === "SERVICE")
-        ? "Your plan's discount applies to treatments, so it doesn't change these items."
+        ? "services"
         : member.every((c) => c.appliesToKind === "PRODUCT")
-          ? "Your plan's discount applies to products, so it doesn't change these items."
-          : "Your plan's discount doesn't apply to these items."
+          ? "products"
+          : "none"
       : null,
   };
 }

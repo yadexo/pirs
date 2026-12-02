@@ -51,26 +51,26 @@ describe("calling something new", () => {
 
 describe("the one tag a card carries", () => {
   it("gives the discount the slot, because it is the one that changes the price", () => {
-    expect(cardTag({ offerLabel: "20% off", popular: true, isNew: true })).toEqual({ kind: "brand", label: "20% off" });
+    expect(cardTag({ offerLabel: { percent: 20 }, popular: true, isNew: true })).toEqual({ kind: "brand", offer: { percent: 20 } });
   });
 
   it("prefers what others bought over what just arrived", () => {
-    expect(cardTag({ popular: true, isNew: true })).toEqual({ kind: "photo", label: "Popular" });
+    expect(cardTag({ popular: true, isNew: true })).toEqual({ kind: "photo", badge: "popular" });
   });
 
   it("falls back to New, and then to nothing", () => {
-    expect(cardTag({ isNew: true })).toEqual({ kind: "photo", label: "New" });
+    expect(cardTag({ isNew: true })).toEqual({ kind: "photo", badge: "new" });
     expect(cardTag({})).toBeNull();
   });
 });
 
 describe("the discount label", () => {
   it("says the percentage when it is a round one", () => {
-    expect(offerLabel(12000, 9600, "Autumn skin reset")).toBe("20% off");
+    expect(offerLabel(12000, 9600, "Autumn skin reset")).toEqual({ percent: 20 });
   });
 
   it("falls back to the clinic's own words rather than a crooked number", () => {
-    expect(offerLabel(10000, 9300, "Autumn skin reset")).toBe("Autumn skin reset");
+    expect(offerLabel(10000, 9300, "Autumn skin reset")).toEqual({ title: "Autumn skin reset" });
   });
 
   it("says nothing when nothing comes off", () => {
@@ -106,7 +106,7 @@ describe("the price a card shows", () => {
   it("is the discounted price, and says so, when a promotion applies", () => {
     const priced = priceItem(item, { viewerCandidates: [bigOffer], now: NOW });
     expect(priced.viewerPriceCents).toBe(9600);
-    expect(priced.offerLabel).toBe("20% off");
+    expect(priced.offerLabel).toEqual({ percent: 20 });
   });
 
   it("offers a non-member the member price below their own", () => {

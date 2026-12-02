@@ -1,8 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { Icon, money } from "./ui";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
+import type { CardTag } from "@/lib/merchandising";
+import { Icon, useMoney } from "./ui";
 
 /**
  * The Pirs v2 shared components, built to the sizes in the developer handoff
@@ -42,6 +45,8 @@ export function Button({
   currency?: string;
   loading?: boolean;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const t = useTranslations("clientApp.ui");
+  const fmt = useMoney(currency ?? DEFAULT_CURRENCY);
   return (
     <button
       type="button"
@@ -49,8 +54,8 @@ export function Button({
       disabled={props.disabled || loading}
       className={cn("v2-btn", `v2-btn-${variant}`, amount !== undefined && "has-amount", className)}
     >
-      {loading ? <span className="v2-spinner" aria-label="Working" /> : <span>{children}</span>}
-      {!loading && amount !== undefined && <span className="amt tabular">{money(amount, currency)}</span>}
+      {loading ? <span className="v2-spinner" aria-label={t("working")} /> : <span>{children}</span>}
+      {!loading && amount !== undefined && <span className="amt tabular">{fmt(amount)}</span>}
     </button>
   );
 }
@@ -59,9 +64,10 @@ export function Button({
  * The + on a product card. 36 of button inside a 44 hit area, because a thumb
  * is not 36 wide — the card's own padding absorbs the difference.
  */
-export function AddButton({ label = "Add", ...props }: { label?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+export function AddButton({ label, ...props }: { label?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const t = useTranslations("clientApp.ui");
   return (
-    <button type="button" aria-label={label} {...props} className={cn("v2-add", props.className)}>
+    <button type="button" aria-label={label ?? t("add")} {...props} className={cn("v2-add", props.className)}>
       <Icon name="plus" size={20} />
     </button>
   );
@@ -155,6 +161,13 @@ export function Tag({ kind = "brand", children }: { kind?: TagKind; children: Re
   return <span className={cn("v2-tag", `v2-tag-${kind}`)}>{children}</span>;
 }
 
+/** A card's tag (lib/merchandising.ts) in the client's language: "20% off", "Popular", "New", or the offer's own title. */
+export function CardTagChip({ tag }: { tag: CardTag }) {
+  const t = useTranslations("clientApp.ui");
+  if (tag.kind === "photo") return <Tag kind="photo">{t(tag.badge)}</Tag>;
+  return <Tag kind="brand">{"percent" in tag.offer ? t("percentOff", { percent: tag.offer.percent }) : tag.offer.title}</Tag>;
+}
+
 /**
  * The price a viewer actually pays, and — for a non-member — what they would
  * pay as a member. `wasCents` is struck through only when it is a real earlier
@@ -175,21 +188,23 @@ export function PriceBlock({
   isMember?: boolean;
   onJoin?: () => void;
 }) {
+  const t = useTranslations("clientApp.ui");
+  const fmt = useMoney(currency ?? DEFAULT_CURRENCY);
   const showMemberLine = !isMember && memberCents != null && memberCents < cents;
   return (
     <div className="v2-price">
       <div className="row">
-        <span className="now tabular">{money(cents, currency)}</span>
-        {wasCents != null && wasCents > cents && <span className="was tabular">{money(wasCents, currency)}</span>}
-        {isMember && <Tag kind="soft">MEMBER</Tag>}
+        <span className="now tabular">{fmt(cents)}</span>
+        {wasCents != null && wasCents > cents && <span className="was tabular">{fmt(wasCents)}</span>}
+        {isMember && <Tag kind="soft">{t("member")}</Tag>}
       </div>
       {showMemberLine &&
         (onJoin ? (
           <button type="button" className="member" onClick={onJoin}>
-            Members pay {money(memberCents!, currency)} →
+            {t("membersPay", { price: fmt(memberCents!) })} →
           </button>
         ) : (
-          <span className="member">Members pay {money(memberCents!, currency)}</span>
+          <span className="member">{t("membersPay", { price: fmt(memberCents!) })}</span>
         ))}
     </div>
   );
@@ -220,6 +235,7 @@ export function ProductCard({
   onOpen?: () => void;
   children?: React.ReactNode;
 } & React.ComponentProps<typeof PriceBlock>) {
+  const t = useTranslations("clientApp.ui");
   const photo = (
     <>
       {imageUrl ? (
@@ -253,7 +269,7 @@ export function ProductCard({
         {tags && <div className="tags">{tags}</div>}
         {/* The + sits on the photo's corner, as the boards draw it — on a
             160-wide card there is no room for it beside the price. */}
-        {onAdd && <AddButton label={`Add ${name}`} onClick={onAdd} />}
+        {onAdd && <AddButton label={t("addItem", { name })} onClick={onAdd} />}
       </div>
       <div className="body">
         {onOpen ? (

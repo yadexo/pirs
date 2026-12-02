@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
-import { Icon, Sheet, money } from "@/components/client-app/ui";
+import { useTranslations } from "next-intl";
+import { Icon, Sheet, useMoney } from "@/components/client-app/ui";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { Button, Tag } from "@/components/client-app/v2";
 import { clientOrderStatusAction, clientOrderReceiptAction } from "@/lib/actions/client-app";
 import { useBasePath, useHomePath } from "./base-path";
@@ -57,8 +58,7 @@ export function PaymentResult({
   const base = useBasePath();
   const home = useHomePath();
   const t = useTranslations("clientApp.paymentResult");
-  const locale = useLocale();
-  const fmtMoney = React.useCallback((cents: number) => money(cents, currency, locale === "nl" ? "nl" : "en"), [currency, locale]);
+  const fmtMoney = useMoney(currency ?? DEFAULT_CURRENCY);
   const [phase, setPhase] = React.useState<Phase>("confirming");
   const [receipt, setReceipt] = React.useState<Receipt | null>(null);
   const [gaveUp, setGaveUp] = React.useState(false);

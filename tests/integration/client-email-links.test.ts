@@ -138,7 +138,7 @@ describe("links in client emails, for a clinic with its own domain", () => {
     await capture("price change", () => notify.notifyPriceChange(profileId, { planName: "Basic", newPriceCents: 5_900, currency: "EUR", effectiveAt: new Date(Date.now() + 30 * 864e5) }));
     await capture("membership payment failed", () => notify.notifyMembershipPaymentFailed(membershipId, new Date(Date.now() + 7 * 864e5)));
     await capture("membership payment received", () => notify.notifyMembershipActive(membershipId, 4_900, "EUR"));
-    await capture("sessions expiring", () => notify.notifySessionsExpiring(profileId, "Facial x5", 2, "1 December"));
+    await capture("sessions expiring", () => notify.notifySessionsExpiring(profileId, "Facial x5", 2, new Date("2026-12-01T12:00:00Z")));
   });
 
   afterAll(async () => {

@@ -360,7 +360,7 @@ export async function notifyPriceChange(
   const to = await recipientForClient(customerProfileId);
   if (!to) return;
 
-  const when = formatDay(change.effectiveAt, to.timeZone);
+  const when = formatDay(change.effectiveAt, to.timeZone, to.locale);
   const price = amount(change.newPriceCents, change.currency);
   const manage = "/profile?tab=membership";
   const line = PUSH_COPY.priceChange[to.locale](change.planName, price, when);
@@ -425,7 +425,7 @@ async function recipientForMembership(membershipId: string) {
 export async function notifyMembershipPaymentFailed(membershipId: string, benefitsEndAt?: Date | null): Promise<void> {
   const to = await recipientForMembership(membershipId);
   if (!to) return;
-  const endDay = benefitsEndAt ? formatDay(benefitsEndAt, to.timeZone) : null;
+  const endDay = benefitsEndAt ? formatDay(benefitsEndAt, to.timeZone, to.locale) : null;
   const deadline = endDay ? PUSH_COPY.membershipPaymentFailedDeadline[to.locale](endDay) : "";
   const updateUrl = "/profile?tab=membership";
   await notifyClientQuietly(to.userId, {
@@ -532,9 +532,11 @@ export async function notifySessionsReceived(customerProfileId: string, packageN
  * Sent once, a fortnight before the end date, and only while there is
  * something left to use — see lib/package-pricing.ts.
  */
-export async function notifySessionsExpiring(customerProfileId: string, packageName: string, sessions: number, endsOn: string): Promise<void> {
+export async function notifySessionsExpiring(customerProfileId: string, packageName: string, sessions: number, endsAt: Date): Promise<void> {
   const to = await recipientForClient(customerProfileId);
   if (!to) return;
+  // In the client's own language and the clinic's zone.
+  const endsOn = formatDay(endsAt, to.timeZone, to.locale);
   const myItems = "/profile";
   await notifyClientQuietly(to.userId, {
     title: to.clinicName,

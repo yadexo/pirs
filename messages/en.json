@@ -275,7 +275,16 @@
       "showAtDesk": "Show this at the desk. Single use.",
       "pointsEarned": "+{count} points",
       "joinMe": "Join me",
-      "referralLinkCopied": "Referral link copied"
+      "referralLinkCopied": "Referral link copied",
+      "earn": {
+        "referral": "Refer a friend",
+        "purchase": "Purchase in-app",
+        "visit": "Visit our clinic",
+        "review": "Review us on Google",
+        "birthday": "Birthday bonus"
+      },
+      "earnPurchaseSub": "{count, plural, one {# point} other {# points}} per {unit} spent",
+      "pointsBadge": "+{count, plural, one {# point} other {# points}}"
     },
     "myItems": {
       "statusLabel": {
@@ -312,7 +321,8 @@
       "sessionsArrive": "The sessions arrive in their My items with the same treatments and the same end date.",
       "cannotBeUndone": "This can't be undone.",
       "youllHaveLeft": "{count, plural, one {You'll have # session left.} other {You'll have # sessions left.}}",
-      "sessionsGiven": "{count, plural, one {# session given} other {# sessions given}}"
+      "sessionsGiven": "{count, plural, one {# session given} other {# sessions given}}",
+      "contactPlaceholder": "name@example.com"
     },
     "clinicFinder": {
       "appName": "Your clinic app",
@@ -465,7 +475,28 @@
       "offersAndPromotions": "Offers and promotions",
       "appointmentRemindersNote": "Appointment reminders are always sent — turning these off only stops marketing.",
       "appointmentCancelled": "Appointment cancelled",
-      "membershipCancelled": "Membership cancelled"
+      "membershipCancelled": "Membership cancelled",
+      "balance": {
+        "credit": {
+          "added": "Credit added",
+          "removed": "Credit removed",
+          "expired": "Credit expired",
+          "membership": "Credit from your membership"
+        },
+        "points": {
+          "added": "Points added",
+          "removed": "Points removed",
+          "expired": "Points expired",
+          "membership": "Points from your membership"
+        }
+      },
+      "appointmentStatus": {
+        "REQUESTED": "Requested",
+        "CONFIRMED": "Confirmed",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled",
+        "NO_SHOW": "No-show"
+      }
     },
     "shop": {
       "sections": {
@@ -581,7 +612,13 @@
       "offer": "OFFER",
       "rewardApplied": "{name} applied",
       "remove": "Remove",
-      "pointsCost": "{count} points"
+      "pointsCost": "{count} points",
+      "memberPriceTitle": "{plan} member price",
+      "memberNote": {
+        "services": "Your plan's discount applies to treatments, so it doesn't change these items.",
+        "products": "Your plan's discount applies to products, so it doesn't change these items.",
+        "none": "Your plan's discount doesn't apply to these items."
+      }
     },
     "search": "Search",
     "searchSheet": {
@@ -617,14 +654,17 @@
       "yourPoints": "Your points",
       "nextReward": "Next reward",
       "pointsToGo": "{count, plural, one {# more point to go} other {# more points to go}}",
-      "pointsCount": "{count} points"
+      "pointsCount": "{count} points",
+      "membershipTag": "MEMBERSHIP",
+      "notAMember": "NOT A MEMBER"
     },
     "checkout": {
       "pay": "Pay {amount}",
       "payAndBecomeMember": "Pay {amount} and become a member",
       "checkPaymentDetails": "Check your payment details.",
       "paymentFailed": "That payment didn't go through. Try another method.",
-      "paymentsNotSetUp": "This clinic's payments aren't set up completely yet. Please pay at the clinic."
+      "paymentsNotSetUp": "This clinic's payments aren't set up completely yet. Please pay at the clinic.",
+      "or": "or"
     },
     "membership": {
       "pricePerPeriod": "€ {amount} per {period, select, MONTHLY {month} ANNUAL {year} other {period}}",
@@ -703,6 +743,22 @@
     "unavailable": {
       "title": "Temporarily unavailable",
       "body": "The {name} app is not available right now. Please try again later."
+    },
+    "ui": {
+      "working": "Working",
+      "add": "Add",
+      "addItem": "Add {name}",
+      "qrCode": "QR code",
+      "back": "Back",
+      "close": "Close",
+      "decrease": "One fewer",
+      "increase": "One more",
+      "member": "MEMBER",
+      "membersPay": "Members pay {price}",
+      "popular": "Popular",
+      "new": "New",
+      "percentOff": "{percent}% off",
+      "mainNav": "Main"
     }
   },
   "portal": {

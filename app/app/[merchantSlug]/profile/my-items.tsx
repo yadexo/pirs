@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { Icon, QrCode, Sheet } from "@/components/client-app/ui";
+import { Icon, QrCode, Sheet, useAppLocale } from "@/components/client-app/ui";
 import { redeemQrValue } from "@/lib/redeemable-shared";
 import { formatDay } from "@/lib/client-format";
 import { useClinicTimeZone } from "../base-path";
@@ -36,11 +36,12 @@ export interface ClientItem {
   bookingUrl: string | null;
 }
 
-const day = (iso: string, timeZone: string) => formatDay(iso, timeZone);
+
 
 export function MyItems({ items, packages, merchantSlug }: { items: ClientItem[]; packages: OwnedPackage[]; merchantSlug: string }) {
   const t = useTranslations("clientApp.myItems");
   const timeZone = useClinicTimeZone();
+  const locale = useAppLocale();
   const [giving, setGiving] = React.useState<OwnedPackage | null>(null);
   const usable = packages.filter((p) => !p.expired && p.remainingUses > 0);
   const spent = packages.filter((p) => p.expired || p.remainingUses === 0);
@@ -107,7 +108,7 @@ export function MyItems({ items, packages, merchantSlug }: { items: ClientItem[]
                   </b>
                   <span>
                     {pkg.sessionsLabel}
-                    {pkg.expiresAt ? t("validUntil", { date: formatDay(pkg.expiresAt, timeZone) }) : ""}
+                    {pkg.expiresAt ? t("validUntil", { date: formatDay(pkg.expiresAt, timeZone, locale) }) : ""}
                   </span>
                   {pkg.receivedFromName && <span className="from">{t("givenToYouBy", { name: pkg.receivedFromName })}</span>}
                 </span>
@@ -188,7 +189,7 @@ export function MyItems({ items, packages, merchantSlug }: { items: ClientItem[]
                   <b>{pkg.name}</b>
                   <span>
                     {pkg.expired ? t("expired") : t("allSessionsUsed")}
-                    {pkg.expiresAt ? ` · ${formatDay(pkg.expiresAt, timeZone)}` : ""}
+                    {pkg.expiresAt ? ` · ${formatDay(pkg.expiresAt, timeZone, locale)}` : ""}
                   </span>
                 </span>
               </div>
@@ -202,7 +203,7 @@ export function MyItems({ items, packages, merchantSlug }: { items: ClientItem[]
                   <b>{item.name}</b>
                   <span>
                     {t(`statusLabel.${statusOf(item)}`)}
-                    {item.redeemedAt ? ` · ${day(item.redeemedAt, timeZone)}` : ""}
+                    {item.redeemedAt ? ` · ${formatDay(item.redeemedAt, timeZone, locale)}` : ""}
                   </span>
                 </span>
               </div>
@@ -262,6 +263,7 @@ function GiveSessionsSheet({
   timeZone: string;
   onClose: () => void;
 }) {
+  const locale = useAppLocale();
   const t = useTranslations("clientApp.myItems");
   const router = useRouter();
   const { toast } = useToast();
@@ -311,7 +313,7 @@ function GiveSessionsSheet({
           <b>{pkg.name}</b>
           <span>
             {pkg.sessionsLabel}
-            {pkg.expiresAt ? t("validUntil", { date: formatDay(pkg.expiresAt, timeZone) }) : ""}
+            {pkg.expiresAt ? t("validUntil", { date: formatDay(pkg.expiresAt, timeZone, locale) }) : ""}
           </span>
         </div>
 
@@ -324,7 +326,7 @@ function GiveSessionsSheet({
           label={t("theirContact")}
           value={contact}
           onChange={(e) => setContact(e.target.value)}
-          placeholder="name@example.com"
+          placeholder={t("contactPlaceholder")}
           inputMode="email"
         />
 

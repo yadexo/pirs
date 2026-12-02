@@ -255,11 +255,11 @@ function Frame({
         </button>
       )}
 
-      <nav className="ca-tabbar" aria-label="Main">
+      <nav className="ca-tabbar" aria-label={t("ui.mainNav")}>
         {/* The white bar is its own layer: the notch is a mask, and a mask
             would cut the raised Scan button in half along with it. */}
         <span className="bar" aria-hidden="true" />
-        <div className="row" role="tablist" aria-label="Main">
+        <div className="row" role="tablist" aria-label={t("ui.mainNav")}>
           {TABS.map((tab) => {
             const on = tab.key === active;
             const label = t(`nav.${tab.key}`);

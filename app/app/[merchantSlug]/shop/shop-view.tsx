@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useBasePath } from "../base-path";
 import { Sheet, Icon, Stepper, Carousel, EmptyState, money, useToast } from "@/components/client-app/ui";
-import { Button, PriceBlock, ProductCard, SegmentedControl, Tag } from "@/components/client-app/v2";
+import { Button, CardTagChip, PriceBlock, ProductCard, SegmentedControl, Tag } from "@/components/client-app/v2";
 import { clientAddToCartAction, clientJoinPlanAction } from "@/lib/actions/client-app";
 import { useCart } from "../cart-context";
 import { CardPayment } from "../card-payment";
@@ -185,7 +185,7 @@ export function ShopView({
         name={c.name}
         meta={c.meta}
         imageUrl={c.imageUrl}
-        tags={c.tag && <Tag kind={c.tag.kind}>{c.tag.label}</Tag>}
+        tags={c.tag && <CardTagChip tag={c.tag} />}
         cents={c.viewerPriceCents}
         currency={currency}
         wasCents={c.wasCents}
@@ -416,7 +416,7 @@ export function ShopView({
                     .filter(Boolean)
                     .join(" · ")}
                   imageUrl={s.imageUrl}
-                  tags={s.tag && <Tag kind={s.tag.kind}>{s.tag.label}</Tag>}
+                  tags={s.tag && <CardTagChip tag={s.tag} />}
                   cents={s.viewerPriceCents}
                   currency={currency}
                   wasCents={s.wasCents}
@@ -525,7 +525,7 @@ export function ShopView({
             )}
             {/* The sheet is the one place the handoff allows two tags. */}
             <div className="tags">
-              {detail.offerLabel && <Tag kind="brand">{detail.offerLabel}</Tag>}
+              {detail.offerLabel && <CardTagChip tag={{ kind: "brand", offer: detail.offerLabel }} />}
               {detail.popular && <Tag kind="photo">{t("popular")}</Tag>}
             </div>
 

@@ -53,6 +53,8 @@ export interface DiscountCandidate {
    * it is a benefit of paying for the plan, available every time.
    */
   source?: "PROMOTION" | "MEMBERSHIP";
+  /** For a membership's discount: the plan's name, so the app can word "{plan} member price" in the client's language. */
+  planName?: string;
   /**
    * Narrows the candidate to products or to services, which is how a plan's
    * two rates are expressed ("10% off treatments, 5% off products"). A
@@ -66,6 +68,8 @@ export interface AppliedDiscount {
   promotionId: string | null;
   source: "PROMOTION" | "MEMBERSHIP";
   title: string;
+  /** The plan's name, for a membership's discount. */
+  planName?: string;
   /** What comes off the subtotal, in cents. Never more than the basket. */
   discountCents: number;
   /** The lines it applied to — for showing "20% off" on the right rows. */
@@ -126,6 +130,7 @@ export function discountFor(lines: BasketLine[], candidate: DiscountCandidate): 
     promotionId: source === "MEMBERSHIP" ? null : candidate.id,
     source,
     title: candidate.title,
+    ...(candidate.planName ? { planName: candidate.planName } : {}),
     discountCents,
     lineIds: qualifying.map((l) => l.id),
   };
@@ -170,6 +175,7 @@ export function membershipCandidates(membership: {
     usageLimit: null,
     eligibility: [],
     source: "MEMBERSHIP" as const,
+    planName: plan.name,
   };
 
   const out: DiscountCandidate[] = [];

@@ -47,7 +47,7 @@ describe("a client's credit and points history", () => {
     await adjustAccountCredit(db, { customerProfileId, amountCents: 1_000, type: "MANUAL_ADJUSTMENT", reason: "goodwill" });
 
     const [row] = await getBalanceHistory(db, customerProfileId);
-    expect(row).toMatchObject({ kind: "credit", amount: 1_000, headline: "Credit added", reason: "goodwill" });
+    expect(row).toMatchObject({ kind: "credit", amount: 1_000, event: "added", reason: "goodwill" });
   });
 
   it("says when credit was taken away, rather than quietly showing less", async () => {
@@ -55,20 +55,20 @@ describe("a client's credit and points history", () => {
     await adjustAccountCredit(db, { customerProfileId, amountCents: -500, type: "MANUAL_ADJUSTMENT", reason: "used at the desk" });
 
     const [newest] = await getBalanceHistory(db, customerProfileId);
-    expect(newest).toMatchObject({ amount: -500, headline: "Credit removed", reason: "used at the desk" });
+    expect(newest).toMatchObject({ amount: -500, event: "removed", reason: "used at the desk" });
   });
 
   it("names a membership grant as what it is", async () => {
     await adjustAccountCredit(db, { customerProfileId, amountCents: 1_500, type: "MEMBERSHIP_GRANT", reason: "Glow Monthly credit for this period" });
 
-    expect((await getBalanceHistory(db, customerProfileId))[0]).toMatchObject({ headline: "Credit from your membership" });
+    expect((await getBalanceHistory(db, customerProfileId))[0]).toMatchObject({ kind: "credit", event: "membership" });
   });
 
   it("shows points the clinic moved too", async () => {
     await adjustLoyaltyPoints(db, { customerProfileId, points: 150, type: "MANUAL_ADJUSTMENT", reason: "referred a friend" });
 
     const [row] = await getBalanceHistory(db, customerProfileId);
-    expect(row).toMatchObject({ kind: "points", amount: 150, headline: "Points added", reason: "referred a friend" });
+    expect(row).toMatchObject({ kind: "points", amount: 150, event: "added", reason: "referred a friend" });
   });
 
   it("leaves out what an order already explains", async () => {

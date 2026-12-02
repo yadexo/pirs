@@ -4,7 +4,7 @@ import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/primitives";
 import { describeActionFailure } from "@/lib/action-failure";
@@ -35,6 +35,7 @@ export function ClientPackages({
   const router = useRouter();
   const t = useTranslations("merchant.clientPackages");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const [packages, setPackages] = React.useState<StaffPackageView[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [using, setUsing] = React.useState<StaffPackageView | null>(null);
@@ -103,7 +104,7 @@ export function ClientPackages({
           <p className="text-[15px] font-semibold">{using.name}</p>
           <p className="mt-0.5 text-[13px] text-ink-muted">
             {t("sessionsLeftOf", { remaining: using.remainingUses, total: using.totalUses })}
-            {using.expiresAt ? ` · ${t("validUntil", { date: formatDay(using.expiresAt) })}` : ""}
+            {using.expiresAt ? ` · ${t("validUntil", { date: formatDay(using.expiresAt, null, locale === "nl" ? "nl" : "en") })}` : ""}
           </p>
         </div>
 
@@ -163,7 +164,7 @@ export function ClientPackages({
                 <p className="truncate text-[13px] text-ink-muted">
                   {t("sessionsLeftOf", { remaining: pkg.remainingUses, total: pkg.totalUses })}
                   {pkg.expiresAt
-                    ? ` · ${pkg.expired ? t("expiredOn", { date: formatDay(pkg.expiresAt) }) : t("validUntil", { date: formatDay(pkg.expiresAt) })}`
+                    ? ` · ${pkg.expired ? t("expiredOn", { date: formatDay(pkg.expiresAt, null, locale === "nl" ? "nl" : "en") }) : t("validUntil", { date: formatDay(pkg.expiresAt, null, locale === "nl" ? "nl" : "en") })}`
                     : ""}
                 </p>
               </div>
@@ -180,7 +181,7 @@ export function ClientPackages({
               <ul className="mt-2 space-y-0.5">
                 {pkg.history.slice(0, 3).map((h) => (
                   <li key={h.id} className="text-[13px] text-ink-faint">
-                    {h.serviceName} · {formatDay(h.usedAt)}
+                    {h.serviceName} · {formatDay(h.usedAt, null, locale === "nl" ? "nl" : "en")}
                     {h.staffName ? ` · ${h.staffName}` : ""}
                   </li>
                 ))}

@@ -116,7 +116,7 @@ export default async function ClientAppLayout({
 
   const [summary, rewards, programme, settings] = await Promise.all([
     getClientSummary(ctx.db, ctx.customerProfileId),
-    getRewardsData(ctx.db, ctx.merchant.currency),
+    getRewardsData(ctx.db),
     ctx.db.loyaltyProgramme.findFirst({ where: {}, select: { active: true, pointsPerCents: true } }),
     ctx.db.tenantSettings.findFirst({ where: {}, select: { vatRateBasisPoints: true } }),
   ]);

@@ -126,45 +126,35 @@ export async function getClientSummary(db: TenantDb, customerProfileId: string):
   };
 }
 
+export type EarnRuleKey = "referral" | "purchase" | "visit" | "review" | "birthday";
+
 export interface RewardsData {
   rewards: { id: string; name: string; description: string | null; pointsCost: number }[];
-  /** `url` is where a row sends the client (e.g. the clinic's Google review page). */
-  earnRules: { key: string; title: string; subtitle: string | null; badge: string; url?: string }[];
+  /**
+   * The "earn faster" rows, as data: the app words them in the client's
+   * language. `points` is what one referral, visit, review or birthday is
+   * worth, or for a purchase what each whole unit of the currency earns.
+   * `url` is where a row sends the client (e.g. the clinic's Google review page).
+   */
+  earnRules: { key: EarnRuleKey; points: number; url?: string }[];
 }
 
-export async function getRewardsData(db: TenantDb, currency: string): Promise<RewardsData> {
+export async function getRewardsData(db: TenantDb): Promise<RewardsData> {
   const [rewards, programme, settings] = await Promise.all([
     db.loyaltyReward.findMany({ where: { active: true }, orderBy: { pointsCost: "asc" } }),
     db.loyaltyProgramme.findFirst({ where: {} }),
     db.tenantSettings.findFirst({ where: {}, select: { googleReviewUrl: true } }),
   ]);
-  const unit = new Intl.NumberFormat("en", { style: "currency", currency, minimumFractionDigits: 0 }).format(1);
 
   // "Need more points?" rows are driven by the loyalty rules the merchant
   // configured — a rule worth zero points is not shown.
   const earnRules: RewardsData["earnRules"] = [];
   if (programme?.active) {
-    if (programme.referralPoints > 0) {
-      earnRules.push({ key: "referral", title: "Refer a friend", subtitle: null, badge: `+${programme.referralPoints} Points` });
-    }
-    if (programme.pointsPerCents > 0) {
-      const perUnit = Math.round(programme.pointsPerCents * 100);
-      earnRules.push({
-        key: "purchase",
-        title: "Purchase in-app",
-        subtitle: `${perUnit} point${perUnit === 1 ? "" : "s"} per ${unit} spent`,
-        badge: `+${perUnit} Point${perUnit === 1 ? "" : "s"}`,
-      });
-    }
-    if (programme.pointsPerVisit > 0) {
-      earnRules.push({ key: "visit", title: "Visit our clinic", subtitle: null, badge: `+${programme.pointsPerVisit} Points` });
-    }
-    if (programme.reviewPoints > 0 && settings?.googleReviewUrl) {
-      earnRules.push({ key: "review", title: "Review us on Google", subtitle: null, badge: `+${programme.reviewPoints} Points`, url: settings.googleReviewUrl });
-    }
-    if (programme.birthdayPoints > 0) {
-      earnRules.push({ key: "birthday", title: "Birthday bonus", subtitle: null, badge: `+${programme.birthdayPoints} Points` });
-    }
+    if (programme.referralPoints > 0) earnRules.push({ key: "referral", points: programme.referralPoints });
+    if (programme.pointsPerCents > 0) earnRules.push({ key: "purchase", points: Math.round(programme.pointsPerCents * 100) });
+    if (programme.pointsPerVisit > 0) earnRules.push({ key: "visit", points: programme.pointsPerVisit });
+    if (programme.reviewPoints > 0 && settings?.googleReviewUrl) earnRules.push({ key: "review", points: programme.reviewPoints, url: settings.googleReviewUrl });
+    if (programme.birthdayPoints > 0) earnRules.push({ key: "birthday", points: programme.birthdayPoints });
   }
 
   return {
@@ -180,8 +170,8 @@ export interface BalanceChange {
   amount: number;
   /** What the clinic said when they did it. */
   reason: string | null;
-  /** "Credit added", "Points removed" — the client's side of the story. */
-  headline: string;
+  /** What happened, from the client's side: the app words it ("Credit added", "Punten verlopen"). */
+  event: "added" | "removed" | "expired" | "membership";
   at: string;
 }
 
@@ -209,8 +199,8 @@ export async function getBalanceHistory(db: TenantDb, customerProfileId: string)
     }),
   ]);
 
-  const headline = (noun: string, amount: number, type: string) =>
-    type === "EXPIRED" ? `${noun} expired` : type === "MEMBERSHIP_GRANT" ? `${noun} from your membership` : amount >= 0 ? `${noun} added` : `${noun} removed`;
+  const event = (amount: number, type: string): BalanceChange["event"] =>
+    type === "EXPIRED" ? "expired" : type === "MEMBERSHIP_GRANT" ? "membership" : amount >= 0 ? "added" : "removed";
 
   const rows: BalanceChange[] = [
     ...credit.map((c) => ({
@@ -218,7 +208,7 @@ export async function getBalanceHistory(db: TenantDb, customerProfileId: string)
       kind: "credit" as const,
       amount: c.amountCents,
       reason: c.reason,
-      headline: headline("Credit", c.amountCents, c.type),
+      event: event(c.amountCents, c.type),
       at: c.createdAt.toISOString(),
     })),
     ...points.map((p) => ({
@@ -226,7 +216,7 @@ export async function getBalanceHistory(db: TenantDb, customerProfileId: string)
       kind: "points" as const,
       amount: p.points,
       reason: p.reason,
-      headline: headline("Points", p.points, p.type),
+      event: event(p.points, p.type),
       at: p.createdAt.toISOString(),
     })),
   ];

@@ -11,12 +11,10 @@ import { notifyMembershipSuspended } from "@/lib/client-notifications";
 import { applyDuePriceChanges } from "@/lib/membership-price-rollout";
 import { EXPIRY_REMINDER_DAYS } from "@/lib/package-pricing";
 import { notifySessionsExpiring } from "@/lib/client-notifications";
-import { formatDay } from "@/lib/client-format";
 import { describeError, vercelConfig, vercelDomainsApi } from "@/lib/vercel-domains";
 import { forgetClinicHosts } from "@/lib/clinic-hosts";
 import { writeAuditLog } from "@/lib/audit";
 import { logDomain } from "@/lib/signin-log";
-import { DEFAULT_TIME_ZONE } from "@/lib/time-zone";
 
 /** How long an unpaid order may hold stock and redeemed points. */
 const ABANDONED_ORDER_MS = 60 * 60 * 1000;
@@ -202,7 +200,6 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
         remainingUses: true,
         expiresAt: true,
         package: { select: { name: true } },
-        tenant: { select: { branding: { select: { timeZone: true } } } },
       },
       take: 500,
     });
@@ -220,7 +217,7 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
         row.customerProfileId,
         row.package.name,
         row.remainingUses,
-        formatDay(row.expiresAt!, row.tenant.branding?.timeZone ?? DEFAULT_TIME_ZONE),
+        row.expiresAt!,
       ).catch(() => undefined);
     }
 

@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { DEFAULT_CURRENCY } from "@/lib/currency";
+import type { AppLocale } from "@/lib/locale-cookie";
 import { qrSvgPath } from "@/lib/qr";
 import { formatNumber } from "@/lib/client-format";
 
@@ -68,18 +69,27 @@ export function Scribble() {
  * ("€49.50" / "€ 49,50"). Uses the real ISO code, so a CHF or SEK clinic is
  * not shown dollar signs.
  *
- * `locale` defaults to "en" rather than reading from context, so every
- * existing call site keeps its current output until it's deliberately
- * updated to pass the client's actual resolved locale (useLocale() from
- * next-intl) — not yet done everywhere money() is called.
+ * The locale is required: a default is how one screen came to show "€76.50"
+ * beside "€ 126,50". In a component, useMoney() supplies the client's own.
  */
-export const money = (cents: number, currency: string = DEFAULT_CURRENCY, locale: "en" | "nl" = "en") =>
+export const money = (cents: number, currency: string, locale: AppLocale) =>
   new Intl.NumberFormat(locale === "nl" ? "nl-NL" : "en", {
     style: "currency",
     currency,
     minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(cents / 100);
+
+/** money() in the language this page was rendered in (next-intl's locale, resolved on the server). */
+export function useMoney(currency: string): (cents: number) => string {
+  const locale = useAppLocale();
+  return React.useCallback((cents: number) => money(cents, currency, locale), [currency, locale]);
+}
+
+/** The client's language as the app formats in it: "nl" or "en". */
+export function useAppLocale(): AppLocale {
+  return useLocale() === "nl" ? "nl" : "en";
+}
 
 function mulberry(seed: number) {
   return function () {
@@ -148,7 +158,8 @@ export function Gloss({
  * A real QR code (see lib/qr.ts). The quiet zone is part of the drawing, so it
  * scans even when the white card around it is tight.
  */
-export function QrCode({ value, label = "QR code" }: { value: string; label?: string }) {
+export function QrCode({ value, label }: { value: string; label?: string }) {
+  const t = useTranslations("clientApp.ui");
   const { path, size } = React.useMemo(() => qrSvgPath(value), [value]);
   const margin = 2;
   return (
@@ -156,7 +167,7 @@ export function QrCode({ value, label = "QR code" }: { value: string; label?: st
       viewBox={`${-margin} ${-margin} ${size + margin * 2} ${size + margin * 2}`}
       shapeRendering="crispEdges"
       role="img"
-      aria-label={label}
+      aria-label={label ?? t("qrCode")}
       style={{ display: "block", width: "100%", height: "auto" }}
     >
       <rect x={-margin} y={-margin} width={size + margin * 2} height={size + margin * 2} fill="#fff" />
@@ -185,6 +196,7 @@ export function Sheet({
   children?: React.ReactNode;
   cta?: React.ReactNode;
 }) {
+  const tu = useTranslations("clientApp.ui");
   const [mounted, setMounted] = React.useState(false);
   const [dragY, setDragY] = React.useState(0);
   const startY = React.useRef<number | null>(null);
@@ -238,12 +250,12 @@ export function Sheet({
           {(title || onBack) && (
             <div className="sheet-head">
               {onBack && (
-                <button type="button" className="nav" aria-label="Back" onClick={onBack}>
+                <button type="button" className="nav" aria-label={tu("back")} onClick={onBack}>
                   <Icon name="chevL" size={24} />
                 </button>
               )}
               {title && <div className="sheet-title">{title}</div>}
-              <button type="button" className="nav close" aria-label="Close" onClick={onClose}>
+              <button type="button" className="nav close" aria-label={tu("close")} onClick={onClose}>
                 <Icon name="close" size={22} />
               </button>
             </div>
@@ -303,13 +315,14 @@ export function EmptyState({ text, sub, cta }: { text: string; sub?: string; cta
 }
 
 export function Stepper({ value, onChange, min = 1, max = 99 }: { value: number; onChange: (n: number) => void; min?: number; max?: number }) {
+  const t = useTranslations("clientApp.ui");
   return (
     <span className="stepper">
-      <button type="button" aria-label="Decrease" disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))}>
+      <button type="button" aria-label={t("decrease")} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))}>
         <Icon name="minus" size={18} />
       </button>
       <b className="tabular">{value}</b>
-      <button type="button" aria-label="Increase" disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}>
+      <button type="button" aria-label={t("increase")} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}>
         <Icon name="plus" size={18} />
       </button>
     </span>
@@ -346,6 +359,7 @@ export function Carousel({ images, alt }: { images: string[]; alt: string }) {
 
 /** Counts up to a value; respects reduced motion. */
 export function CountUp({ to, className }: { to: number; className?: string }) {
+  const locale = useAppLocale();
   const [n, setN] = React.useState(to);
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -363,7 +377,7 @@ export function CountUp({ to, className }: { to: number; className?: string }) {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [to]);
-  // Pinned: a phone set to Dutch would write "1.234" where the server wrote
-  // "1,234", and React would throw the hydrated tree away. See client-format.
-  return <span className={cn("tabular", className)}>{formatNumber(n)}</span>;
+  // The locale the server rendered with (next-intl), never the phone's own:
+  // the two must agree or React throws the hydrated tree away. See client-format.
+  return <span className={cn("tabular", className)}>{formatNumber(n, locale)}</span>;
 }
