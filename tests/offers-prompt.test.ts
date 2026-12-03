@@ -1,5 +1,5 @@
 /**
- * Who is asked "Also send me offers and discounts?" after turning
+ * Who is asked the offers question ("Never miss a discount: send me offers and discounts") after turning
  * notifications on (lib/offers-prompt.ts, components/client-app/push.tsx).
  *
  * Only a client who never decided. A "no" from Settings is an answer and is
@@ -69,5 +69,44 @@ describe("the question in the app", () => {
       for (const key of ["offersTitle", "offersBody", "offersYes", "offersNotNow"]) expect(n[key], key).toBeTruthy();
       expect(n.offersBody).toContain("{name}");
     }
+  });
+});
+
+/**
+ * One wording for the marketing choice, wherever it is made: the question
+ * after notifications go on, and the Settings switch it can be changed with.
+ */
+describe("the wording of the offers choice", () => {
+  const push = readFileSync("components/client-app/push.tsx", "utf8");
+  const profile = readFileSync("app/app/[merchantSlug]/profile/profile-view.tsx", "utf8");
+
+  it("asks in so many words, in English and Dutch", () => {
+    expect(en.clientApp.notifications.offersTitle).toBe("Never miss a discount: send me offers and discounts");
+    expect(nl.clientApp.notifications.offersTitle).toBe("Mis nooit een korting: stuur me aanbiedingen en kortingen");
+  });
+
+  it("names the Settings switch the same way, and the line above it points at it", () => {
+    expect(en.clientApp.profile.offersAndPromotions).toBe("Offers and discounts");
+    expect(nl.clientApp.profile.offersAndPromotions).toBe("Aanbiedingen en kortingen");
+    for (const key of ["settingsOn", "settingsOnNoBookings"] as const) {
+      expect(en.clientApp.notifications[key], key).toContain('Turning off "Offers and discounts" below keeps the rest.');
+      expect(nl.clientApp.notifications[key], key).toContain('"Aanbiedingen en kortingen"');
+    }
+    expect(profile).toMatch(/\["marketingConsent", t\("offersAndPromotions"\)\]/);
+  });
+
+  it("leaves no old wording behind, for clients or for the clinic", () => {
+    for (const [lang, messages] of [["en", en], ["nl", nl]] as const) {
+      const all = JSON.stringify(messages);
+      for (const old of ["Also send me offers", "Offers and promotions", "offers and news", "Ook aanbiedingen en kortingen ontvangen", "Aanbiedingen en promoties", "aanbiedingen en nieuws"]) {
+        expect(all, `${lang}: ${old}`).not.toContain(old);
+      }
+    }
+  });
+
+  it("shows the question as a title with buttons, nothing ticked in advance", () => {
+    expect(push.match(/t\("offersTitle"\)/g)?.length).toBeGreaterThanOrEqual(2);
+    const question = push.slice(push.indexOf("function OffersQuestion"), push.indexOf("function OffersQuestion") + 3000);
+    expect(question).not.toMatch(/checked|type="checkbox"/i);
   });
 });

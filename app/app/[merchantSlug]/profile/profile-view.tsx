@@ -861,8 +861,8 @@ function NotificationsSheet({
       });
   }, [open, summary]);
 
-  // No SMS row: real SMS delivery is not built (lib/providers/notifications/
-  // sms.ts), so a switch would promise messages that never come. The stored
+  // No SMS row: SMS delivery is not built, so a switch would promise
+  // messages that never come. The stored
   // consent still goes back unchanged with the others.
   const rows: [keyof typeof state, string][] = [
     ["emailConsent", t("email")],

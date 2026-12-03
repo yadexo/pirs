@@ -1632,7 +1632,7 @@ export async function clientSaveConsentAction(
 }
 
 /**
- * The answer to "Also send me offers and discounts?", asked after the client
+ * The answer to the offers question ("Never miss a discount: send me offers and discounts"), asked after the client
  * turned notifications on (components/client-app/push.tsx).
  *
  * Yes is an explicit opt-in, recorded the way the Settings switch records

@@ -924,7 +924,7 @@ export async function savePromotionAction(merchantId: string, id: string | null,
 
 /**
  * How many of this clinic's clients a notification would actually reach:
- * their own clients, with a device, who left "offers and news" on. Shown on
+ * their own clients, with a device, who left "Offers and discounts" on. Shown on
  * the offer form so a clinic knows whether it is talking to anybody.
  */
 export async function offerAudienceCountAction(merchantId: string, customerProfileId?: string | null): Promise<ActionResult<{ clients: number }>> {

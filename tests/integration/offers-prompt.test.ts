@@ -1,5 +1,5 @@
 /**
- * Answering "Also send me offers and discounts?" (lib/actions/client-app.ts,
+ * Answering the offers question ("Never miss a discount: send me offers and discounts") (lib/actions/client-app.ts,
  * clientAnswerOffersPromptAction).
  *
  * Yes is an explicit opt-in, recorded like the Settings switch records one.

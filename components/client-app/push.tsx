@@ -239,7 +239,7 @@ const SURFACE: Record<PromptSurface, "SHEET" | "CARD" | "SETTINGS_HELP"> = {
 };
 
 /**
- * "Also send me offers and discounts?" — asked once notifications are on,
+ * the offers question ("Never miss a discount: send me offers and discounts") — asked once notifications are on,
  * never before and never as part of turning them on (review N-2). Yes is the
  * only answer that writes consent; Not now (or closing it) leaves offers off
  * and waits 30 days (lib/offers-prompt.ts).

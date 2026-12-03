@@ -4726,7 +4726,7 @@ html:has(.client-app) body {
   justify-content: center;
 }
 
-/* "Also send me offers and discounts?", asked once notifications are on
+/* the offers question ("Never miss a discount: send me offers and discounts"), asked once notifications are on
    (components/client-app/push.tsx). Yes is the full-width primary button;
    "Not now" is a smaller text button under it, still 44px to hit. */
 .ca-offers-actions {
