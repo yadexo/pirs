@@ -69,6 +69,9 @@ html:has(.client-app) body {
   --sab: env(safe-area-inset-bottom, 0px);
   --hdrh: calc(64px + var(--sat));
   --tabh: calc(var(--nav-controls) + var(--sab));
+  /* The cart bar clears the tab bar and the raised Scan button by 10, on
+     this phone's own home-indicator inset (140 on an iPhone with one). */
+  --cart-bar-bottom: calc(var(--nav-controls) + var(--sab) + var(--scan-rise) + 10px);
 
   --font-client: var(--font-ui);
 
@@ -196,6 +199,12 @@ html:has(.client-app) body {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   padding-bottom: calc(var(--tabh) + var(--space-8));
+}
+/* In Shop, with something in the cart, the cart bar may come up over the
+   bottom of the page: room for it too, whether it is up at that moment or
+   not, so nothing moves when it appears. */
+.ca-scroll.has-cartbar {
+  padding-bottom: calc(var(--cart-bar-bottom) + var(--cart-bar-height) + var(--space-4));
 }
 
 /* ---------------------------------------------------------------- header */
@@ -444,11 +453,19 @@ html:has(.client-app) body {
 /**
  * Floats above the raised Scan button rather than beside it, so the one black
  * action on the screen is never the thing the Scan button is covering.
+ *
+ * Out of sight by default: tucked down behind the tab bar (which sits above
+ * it) and hidden. .is-shown slides it up for a few seconds after an add
+ * (shell.tsx, lib/cart-bar-peek.ts); going, it slides back down and only then
+ * turns hidden. Reduce Motion drops the slide through the blanket rule at the
+ * end of this file, so it simply appears and disappears.
  */
 .ca-cartbar {
   position: fixed;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, calc(var(--cart-bar-bottom) + var(--cart-bar-height) - var(--tabh)));
+  visibility: hidden;
+  transition: transform var(--cart-bar-time) var(--sheet-ease), visibility 0s linear var(--cart-bar-time);
   bottom: var(--cart-bar-bottom);
   z-index: 39;
   width: calc(min(100%, var(--app-width)) - 2 * var(--space-4));
@@ -462,7 +479,11 @@ html:has(.client-app) body {
   justify-content: space-between;
   padding: 0 var(--space-2) 0 var(--space-5);
   gap: var(--space-3);
-  animation: ca-cartbar-in var(--cart-bar-time) var(--sheet-ease);
+}
+.ca-cartbar.is-shown {
+  transform: translate(-50%, 0);
+  visibility: visible;
+  transition: transform var(--cart-bar-time) var(--sheet-ease), visibility 0s;
 }
 .ca-cartbar .lab {
   font-size: var(--label-size);
@@ -481,15 +502,18 @@ html:has(.client-app) body {
   font-size: var(--label-size);
   font-weight: 700;
 }
-@keyframes ca-cartbar-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 16px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
+
+/* Read out, never seen: the "added to your cart" announcement (shell.tsx). */
+.ca-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* The launch screen, from components/client-app/splash.tsx. Fixed over

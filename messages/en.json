@@ -624,7 +624,8 @@
         "services": "Your plan's discount applies to treatments, so it doesn't change these items.",
         "products": "Your plan's discount applies to products, so it doesn't change these items.",
         "none": "Your plan's discount doesn't apply to these items."
-      }
+      },
+      "added": "Added to your cart. {count, plural, one {Cart, # item} other {Cart, # items}}"
     },
     "search": "Search",
     "searchSheet": {

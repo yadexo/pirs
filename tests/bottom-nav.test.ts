@@ -74,22 +74,72 @@ describe("the bottom navigation's colour", () => {
 });
 
 describe("the cart bar", () => {
-  it("floats above the raised Scan button rather than behind it", () => {
-    expect(px("cart-bar-bottom")).toBe(140);
+  /** A rule's body, by its exact selector. */
+  const rule = (selector: string) => {
+    const at = CSS.indexOf(`\n${selector} {`);
+    if (at < 0) throw new Error(`no ${selector} rule`);
+    return CSS.slice(at, CSS.indexOf("\n}", at));
+  };
+
+  it("floats above the raised Scan button, measured from the real safe area", () => {
     expect(px("cart-bar-height")).toBe(56);
-    // 140 clears the bar (98) plus the button's rise (32) with 10 to spare,
-    // which is the gap the handoff draws.
-    expect(px("cart-bar-bottom")).toBe(px("nav-controls") + 34 + px("scan-rise") + 10);
-    expect(CSS).toMatch(/\.ca-cartbar\s*\{[^}]*bottom: var\(--cart-bar-bottom\)/s);
+    // The handoff's 140 on an iPhone (64 + 34 + 32 + 10) is the default; in
+    // the app it is worked out from the phone's own home-indicator inset, so
+    // it clears the tab bar and the Scan button on every phone.
+    expect(px("cart-bar-bottom")).toBe(140);
+    expect(CSS).toMatch(/--cart-bar-bottom: calc\(var\(--nav-controls\) \+ var\(--sab\) \+ var\(--scan-rise\) \+ 10px\);/);
+    expect(rule(".ca-cartbar")).toMatch(/bottom: var\(--cart-bar-bottom\)/);
   });
 
-  it("shows up only when there is something in the cart, and not over the cart itself", () => {
-    expect(SHELL).toMatch(/\{count > 0 && !open && \(/);
+  it("shows only in Shop, and never over the cart itself", () => {
+    expect(SHELL).toMatch(/const onShop = routeTab === "shop";/);
+    expect(SHELL).toMatch(/\{onShop && count > 0 && \(/);
+    expect(SHELL).not.toMatch(/\{count > 0 && !open && \(/);
+  });
+
+  it("comes up after an add and slides away again, behind the tab bar", () => {
+    expect(SHELL).toMatch(/peek\.show\(\)/);
+    expect(SHELL).toMatch(/className=\{cn\("ca-cartbar", barShown && "is-shown"\)\}/);
+    const bar = rule(".ca-cartbar");
+    expect(bar).toMatch(/transition: transform var\(--cart-bar-time\) var\(--sheet-ease\), visibility 0s linear var\(--cart-bar-time\);/);
+    expect(bar).toMatch(/visibility: hidden;/);
+    expect(bar).toMatch(/transform: translate\(-50%, calc\(var\(--cart-bar-bottom\) \+ var\(--cart-bar-height\) - var\(--tabh\)\)\);/);
+    expect(bar).not.toMatch(/animation:/);
+    expect(CSS).not.toMatch(/ca-cartbar-in/);
+    expect(rule(".ca-cartbar.is-shown")).toMatch(/transform: translate\(-50%, 0\);[\s\S]*visibility: visible;/);
+    // Under the tab bar (40) and the Scan button (41), so it passes behind them.
+    expect(Number(/z-index: (\d+)/.exec(bar)![1])).toBeLessThan(Number(/z-index: (\d+)/.exec(rule(".ca-tabbar"))![1]));
+  });
+
+  it("cannot be tapped or tabbed to while it is out of sight", () => {
+    expect(SHELL).toMatch(/aria-hidden=\{!barShown\}/);
+    expect(SHELL).toMatch(/inert=\{!barShown\}/);
+    expect(SHELL).toMatch(/onClick=\{openCart\}/);
+  });
+
+  it("just appears and disappears with Reduce Motion", () => {
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.client-app \*,[\s\S]*?transition: none !important;/);
+  });
+
+  it("leaves room under the last thing in Shop, so it never covers it", () => {
+    expect(SHELL).toMatch(/className=\{cn\("ca-scroll", onShop && count > 0 && "has-cartbar"\)\}/);
+    expect(rule(".ca-scroll.has-cartbar")).toMatch(/padding-bottom: calc\(var\(--cart-bar-bottom\) \+ var\(--cart-bar-height\) \+ var\(--space-4\)\);/);
+  });
+
+  it("tells a screen reader what was added, on every tab", () => {
+    expect(SHELL).toMatch(/<span className="ca-sr" role="status" aria-live="polite">/);
+    expect(SHELL).toMatch(/t\("cart\.added", \{ count \}\)/);
+    expect(rule(".ca-sr")).toMatch(/clip: rect\(0, 0, 0, 0\)/);
+  });
+
+  it("leaves the bag badge in the header as it was: the one that stays", () => {
+    expect(SHELL).toMatch(/aria-label=\{count > 0 \? t\("cart\.labelWithCount", \{ count \}\) : t\("cart\.label"\)\} onClick=\{openCart\}/);
+    expect(SHELL).toMatch(/<span key=\{bump\} className=\{cn\("ca-cartbadge tabular", bump > 0 && "bump"\)\} aria-hidden="true">/);
   });
 
   it("puts the amount in a brand chip on a black bar", () => {
-    expect(CSS).toMatch(/\.ca-cartbar\s*\{[^}]*background: var\(--ink\)/s);
-    expect(CSS).toMatch(/\.ca-cartbar \.total\s*\{[^}]*background: var\(--brand\)/s);
-    expect(CSS).toMatch(/\.ca-cartbar \.total\s*\{[^}]*color: var\(--on-brand\)/s);
+    expect(rule(".ca-cartbar")).toMatch(/background: var\(--ink\)/);
+    expect(rule(".ca-cartbar .total")).toMatch(/background: var\(--brand\)/);
+    expect(rule(".ca-cartbar .total")).toMatch(/color: var\(--on-brand\)/);
   });
 });

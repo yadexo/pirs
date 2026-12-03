@@ -14,6 +14,7 @@ import { CartSheet } from "./cart-sheet";
 import { InAppBookingsProvider } from "@/components/in-app-bookings";
 import { clientCartExtrasAction } from "@/lib/actions/client-app";
 import { cartBadgeText } from "@/lib/cart-badge";
+import { CART_BAR_PEEK_MS, createCartBarPeek } from "@/lib/cart-bar-peek";
 
 const TABS = [
   { key: "home", icon: "home" },
@@ -184,6 +185,36 @@ function Frame({
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [routeKey]);
   const active = tappedTab ?? routeTab;
+
+  // The "view cart" bar is a moment of confirmation after an add, in Shop
+  // only (product and package details are sheets inside Shop). It used to sit
+  // over the bottom of every screen while the cart had anything in it; the
+  // bag badge in the header is what stays (lib/cart-bar-peek.ts).
+  const onShop = routeTab === "shop";
+  const [barShown, setBarShown] = React.useState(false);
+  const peekRef = React.useRef<ReturnType<typeof createCartBarPeek> | null>(null);
+  React.useEffect(() => {
+    const peek = createCartBarPeek({ ms: CART_BAR_PEEK_MS, onChange: setBarShown });
+    peekRef.current = peek;
+    return () => peek.dispose();
+  }, []);
+  React.useEffect(() => {
+    const peek = peekRef.current;
+    if (bump > 0 && onShop && peek) peek.show();
+    // Only an add brings it up; leaving Shop does not need to.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bump]);
+  React.useEffect(() => {
+    if (!onShop || open) peekRef.current?.hide();
+  }, [onShop, open]);
+
+  // What a screen reader hears after an add, on whichever tab it happened.
+  const [addedNote, setAddedNote] = React.useState("");
+  React.useEffect(() => {
+    if (bump > 0) setAddedNote(t("cart.added", { count }));
+    // Said once per add, with the count the add left behind.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bump]);
   const showHeader = active !== "scan";
 
   const hrefFor = React.useCallback((key: string) => (key === "home" ? home : `${base}/${key}`), [base, home]);
@@ -242,18 +273,35 @@ function Frame({
       {/* The one thing that scrolls. The header above and the tab bar below
           stay where they are; see .ca-scroll in client-app.css for why the
           document itself must not scroll on an installed iPhone. */}
-      <div ref={scrollRef} className="ca-scroll">
+      <div ref={scrollRef} className={cn("ca-scroll", onShop && count > 0 && "has-cartbar")}>
         {children}
       </div>
 
-      {count > 0 && !open && (
-        <button type="button" className="ca-cartbar" onClick={openCart}>
+      {/* Always there in Shop while the cart has items, so it can slide in and
+          out; out of sight it can be neither tapped nor reached by Tab. */}
+      {onShop && count > 0 && (
+        <button
+          type="button"
+          className={cn("ca-cartbar", barShown && "is-shown")}
+          aria-hidden={!barShown}
+          inert={!barShown}
+          onClick={openCart}
+          onFocus={() => peekRef.current?.hold()}
+          onBlur={() => peekRef.current?.release()}
+          onPointerDown={() => peekRef.current?.hold()}
+          onPointerUp={() => peekRef.current?.release()}
+          onPointerCancel={() => peekRef.current?.release()}
+        >
           <span className="lab">
             {t("cart.view")} <span className="count tabular">{t("cart.itemCount", { count })}</span>
           </span>
           <span className="total tabular">{money(subtotal - autoDiscountCents, currency, locale === "nl" ? "nl" : "en")}</span>
         </button>
       )}
+
+      <span className="ca-sr" role="status" aria-live="polite">
+        {addedNote}
+      </span>
 
       <nav className="ca-tabbar" aria-label={t("ui.mainNav")}>
         {/* The white bar is its own layer: the notch is a mask, and a mask

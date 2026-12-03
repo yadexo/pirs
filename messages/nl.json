@@ -624,7 +624,8 @@
         "services": "De korting van je lidmaatschap geldt voor behandelingen, dus niet voor deze artikelen.",
         "products": "De korting van je lidmaatschap geldt voor producten, dus niet voor deze artikelen.",
         "none": "De korting van je lidmaatschap geldt niet voor deze artikelen."
-      }
+      },
+      "added": "Toegevoegd aan je winkelmandje. {count, plural, one {Winkelmandje, # item} other {Winkelmandje, # items}}"
     },
     "search": "Zoeken",
     "searchSheet": {
