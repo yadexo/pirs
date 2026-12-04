@@ -156,6 +156,18 @@ export async function cancelDirectCharge(params: {
 }
 
 /**
+ * A payment on the clinic's account as Stripe has it now: what settling a
+ * succeeded payment reads (lib/payment-settlement.ts).
+ */
+export async function retrieveDirectCharge(params: {
+  stripeAccountId: string;
+  paymentIntentId: string;
+}): Promise<{ id: string; status: string; amount: number; amount_received: number; payment_method_types: string[] }> {
+  const intent = await stripe().paymentIntents.retrieve(params.paymentIntentId, {}, { stripeAccount: params.stripeAccountId });
+  return { id: intent.id, status: intent.status, amount: intent.amount, amount_received: intent.amount_received, payment_method_types: intent.payment_method_types };
+}
+
+/**
  * Refunds a charge on the clinic's account, giving back the platform's fee in
  * proportion. Without `refund_application_fee` the clinic would refund the
  * client in full while the platform kept its cut.

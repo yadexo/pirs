@@ -122,10 +122,10 @@ describe("a failed or abandoned order returns the client's credit once", () => {
     expect(await refunds(order.id)).toBe(1);
   });
 
-  it("the cleanup leaves an order alone when its payment can no longer be cancelled (P-8)", async () => {
+  it("the cleanup leaves an order alone while its payment is still on its way (P-8)", async () => {
     const { order } = await pendingOrderWithCredit();
     await rawDb.order.update({ where: { id: order.id }, data: { placedAt: new Date(Date.now() - 2 * 60 * 60 * 1000) } });
-    stripeMock.cancel.mockResolvedValue("succeeded");
+    stripeMock.cancel.mockResolvedValue("processing");
     await CRON_JOBS.cleanup!();
     expect((await rawDb.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PENDING");
     expect(await credit()).toBe(0);

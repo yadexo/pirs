@@ -18,6 +18,7 @@ const FILES = [
   "app/api/webhooks/stripe/route.ts",
   "app/api/cron/[job]/route.ts",
   "lib/stripe-webhook.ts",
+  "lib/payment-settlement.ts",
   "lib/refunds.ts",
   "lib/cron/jobs.ts",
   "lib/cron/marketing.ts",

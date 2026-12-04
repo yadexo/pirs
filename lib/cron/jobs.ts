@@ -4,7 +4,8 @@ import { sweepExpiredRateLimits } from "@/lib/rate-limit";
 import { IMPERSONATION_MAX_MS } from "@/lib/impersonation-policy";
 import { getTenantDb } from "@/lib/tenant-db";
 import { releaseFailedOrder } from "@/lib/order-completion";
-import { cancelDirectCharge } from "@/lib/stripe-payments";
+import { cancelDirectCharge, retrieveDirectCharge } from "@/lib/stripe-payments";
+import { settleSucceededPayment } from "@/lib/payment-settlement";
 import { runMarketing } from "@/lib/cron/marketing";
 import { PAST_DUE_GRACE_MS } from "@/lib/membership-status";
 import { notifyMembershipSuspended } from "@/lib/client-notifications";
@@ -19,6 +20,17 @@ import { reportCaught } from "@/lib/observability";
 
 /** How long an unpaid order may hold stock and redeemed points. */
 const ABANDONED_ORDER_MS = 60 * 60 * 1000;
+
+/**
+ * How long the cleanup keeps asking Stripe about an order still pending. A
+ * bank payment can stay "processing" for days; past this, an order still
+ * pending needs a person, and it is reported once instead of asked about
+ * every hour, so a group of them can never fill the run (W-1).
+ */
+const PENDING_ORDER_CUTOFF_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Orders looked at in one cleanup run, oldest first. */
+const CLEANUP_ORDER_BATCH = 200;
 
 /**
  * How long a membership may wait for its first payment. Longer than Stripe's
@@ -71,32 +83,40 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
       });
     }
 
-    // Orders whose payment was never completed — the client closed the tab in
-    // the middle of it. Their stock and redeemed points are given back; the
-    // webhook does this for payments that actually fail, this is for the ones
-    // that simply never finish.
-    const abandoned = await rawDb.order.findMany({
-      where: { status: "PENDING", placedAt: { lt: new Date(now.getTime() - ABANDONED_ORDER_MS) } },
+    // Orders still pending an hour after they were placed. Most were never
+    // paid — the client closed the tab — and give back their stock, points and
+    // credit. Some were paid and the webhook saying so never reached us; those
+    // are completed here (docs/security/review-2026-12.md, W-1).
+    //
+    // Oldest first, and only within the cut-off: an order past it drops out,
+    // so however many are waiting on a slow bank payment, they cannot take up
+    // every place in the run and keep newer ones from being looked at.
+    const pending = await rawDb.order.findMany({
+      where: { status: "PENDING", placedAt: { lt: new Date(now.getTime() - ABANDONED_ORDER_MS), gte: new Date(now.getTime() - PENDING_ORDER_CUTOFF_MS) } },
       select: { id: true, tenantId: true },
-      take: 200,
+      orderBy: [{ placedAt: "asc" }, { id: "asc" }],
+      take: CLEANUP_ORDER_BATCH,
     });
-    for (const order of abandoned) {
-      // A card payment is stopped first, so it cannot succeed after the order
-      // has given its stock and credit back (pass-2 review, P-8). One that is
-      // too late to stop is left for the payment webhook to settle.
-      const card = await rawDb.payment.findFirst({
-        where: { orderId: order.id, tenantId: order.tenantId, provider: "STRIPE", providerPaymentId: { not: null }, stripeAccountId: { not: null } },
-        select: { id: true, providerPaymentId: true, stripeAccountId: true },
-      });
-      if (card) {
-        const outcome = await cancelDirectCharge({ stripeAccountId: card.stripeAccountId!, paymentIntentId: card.providerPaymentId! }).catch(async (err) => {
-          await reportCaught(err, "cron:cleanup:cancel-payment", { order: order.id, intent: card.providerPaymentId, account: card.stripeAccountId });
-          return "unknown" as const;
-        });
-        if (outcome !== "cancelled") continue;
-        await rawDb.payment.updateMany({ where: { id: card.id, tenantId: order.tenantId }, data: { status: "CANCELLED", failureReason: "The payment was never completed." } });
-      }
-      await releaseFailedOrder(getTenantDb(order.tenantId), order.id, "the payment was never completed");
+    let released = 0;
+    let completed = 0;
+    for (const order of pending) {
+      const outcome = await settleOrReleasePending(order);
+      if (outcome === "released") released++;
+      if (outcome === "completed") completed++;
+    }
+
+    // Orders that crossed the cut-off since the last run, still pending. The
+    // cleanup stops asking about them, so they are reported once here, by
+    // the hour they fall in, for someone to look at.
+    const givenUp = await rawDb.order.findMany({
+      where: {
+        status: "PENDING",
+        placedAt: { lt: new Date(now.getTime() - PENDING_ORDER_CUTOFF_MS), gte: new Date(now.getTime() - PENDING_ORDER_CUTOFF_MS - ABANDONED_ORDER_MS) },
+      },
+      select: { id: true, tenantId: true },
+    });
+    for (const order of givenUp) {
+      await reportCaught("Order still pending after the cleanup's cut-off; it will not be checked again", "cron:cleanup:gave-up", { order: order.id, tenant: order.tenantId });
     }
 
     // Stripe only replays an event for a few days; older markers are dead weight.
@@ -104,7 +124,7 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
       where: { processedAt: { lt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) } },
     });
 
-    return { rateLimits, resetTokens, impersonationsClosed: stale.length, abandonedOrders: abandoned.length, stripeEvents };
+    return { rateLimits, resetTokens, impersonationsClosed: stale.length, abandonedOrders: released, lostWebhookOrders: completed, pendingGivenUp: givenUp.length, stripeEvents };
   },
 
   /**
@@ -300,3 +320,43 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
     return { checked: pending.length, verified, failed };
   },
 };
+
+/**
+ * One pending order from the cleanup: completed if Stripe says its payment
+ * succeeded, released if the payment is stopped (or there never was one),
+ * and left alone while the payment is still on its way or Stripe can't be
+ * asked. A card payment is stopped before anything is given back, so it
+ * cannot succeed after the order has released its stock and credit
+ * (pass-2 review, P-8).
+ */
+async function settleOrReleasePending(order: { id: string; tenantId: string }): Promise<"released" | "completed" | "left"> {
+  const card = await rawDb.payment.findFirst({
+    where: { orderId: order.id, tenantId: order.tenantId, provider: "STRIPE", providerPaymentId: { not: null }, stripeAccountId: { not: null } },
+  });
+  if (card) {
+    // Already found short of what was due and reported; it waits for a
+    // person, not for this job to report it again every hour.
+    if (card.status === "PROCESSING" && card.failureReason) return "left";
+    const where = { order: order.id, intent: card.providerPaymentId, account: card.stripeAccountId };
+    const outcome = await cancelDirectCharge({ stripeAccountId: card.stripeAccountId!, paymentIntentId: card.providerPaymentId! }).catch(async (err) => {
+      await reportCaught(err, "cron:cleanup:cancel-payment", where);
+      return "unknown" as const;
+    });
+    if (outcome === "succeeded") {
+      // Paid, and the webhook never told us. Settled exactly as the webhook
+      // would, and reported: each one means the webhook endpoint needs a look.
+      try {
+        const intent = await retrieveDirectCharge({ stripeAccountId: card.stripeAccountId!, paymentIntentId: card.providerPaymentId! });
+        const settled = await settleSucceededPayment(card, intent, "cron:cleanup");
+        await reportCaught("Paid order completed by the cleanup; its payment webhook never arrived", "cron:cleanup:lost-webhook", { ...where, outcome: settled });
+        return settled === "completed" ? "completed" : "left";
+      } catch (err) {
+        await reportCaught(err, "cron:cleanup:lost-webhook", where);
+        return "left";
+      }
+    }
+    if (outcome !== "cancelled") return "left";
+    await rawDb.payment.updateMany({ where: { id: card.id, tenantId: order.tenantId }, data: { status: "CANCELLED", failureReason: "The payment was never completed." } });
+  }
+  return (await releaseFailedOrder(getTenantDb(order.tenantId), order.id, "the payment was never completed")) ? "released" : "left";
+}
