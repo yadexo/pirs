@@ -9,6 +9,7 @@ const LOCKABLE = {
   CustomerProfile: Prisma.raw('"CustomerProfile"'),
   StaffProfile: Prisma.raw('"StaffProfile"'),
   Promotion: Prisma.raw('"Promotion"'),
+  CustomerMembership: Prisma.raw('"CustomerMembership"'),
 } as const;
 
 export type LockableTable = keyof typeof LOCKABLE;

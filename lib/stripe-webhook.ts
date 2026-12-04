@@ -18,6 +18,7 @@ import { createItemsForOrder, voidItemsForOrder } from "@/lib/redeemable";
 import { createPackagesForOrder } from "@/lib/customer-packages";
 import { refundDirectCharge, stripe } from "@/lib/stripe-payments";
 import { reportCaught } from "@/lib/observability";
+import { LOCKED_CLAIM, lockRow } from "@/lib/row-lock";
 
 /**
  * What each Stripe event does to our records. Split out of the route so the
@@ -153,9 +154,19 @@ function subscriptionIdOf(invoice: Stripe.Invoice): string | null {
 /**
  * A membership period that has been paid for.
  *
- * Idempotent in the way that matters: the status change is conditional, and
- * the included credit is granted against this invoice's id, so Stripe
- * delivering the same invoice twice cannot hand out the credit twice.
+ * Idempotent in the way that matters: the included credit is granted against
+ * this invoice's id, so Stripe delivering the same invoice twice cannot hand
+ * out the credit twice.
+ *
+ * All-or-nothing: the period, the CHARGE billing event that marks the
+ * invoice as handled, the credit, the plan's running total and the
+ * CREDIT_GRANT event commit in one transaction, under a lock on the
+ * membership's row. A failure anywhere rolls all of it back, so Stripe's
+ * retry finds no marker and does the whole thing. The marker used to be
+ * written first and the rest after it, one write at a time; a failure in
+ * between made the retry skip the credit for good
+ * (docs/security/review-2026-12.md, M-3). The lock makes simultaneous
+ * deliveries of one invoice wait for each other, so only one finds no marker.
  */
 async function activateMembershipPeriod(subscriptionId: string, invoice: Stripe.Invoice, event: Stripe.Event): Promise<void> {
   const membership = await rawDb.customerMembership.findFirst({
@@ -179,69 +190,82 @@ async function activateMembershipPeriod(subscriptionId: string, invoice: Stripe.
 
   const wasOff = membership.status !== "ACTIVE" && membership.status !== "TRIAL";
 
-  await rawDb.customerMembership.update({
-    where: { id: membership.id },
-    data: {
-      status: "ACTIVE",
-      currentPeriodStart: start,
-      currentPeriodEnd: end,
-      nextBillingAt: end,
-      // Paid up: nothing is owed, so no failures and no grace are outstanding.
-      failedAttempts: 0,
-      dunningState: null,
-      pastDueSince: null,
-    },
-  });
-
-  // One grant per invoice. The marker is the billing event's description,
-  // which is also what the clinic's dunning panel shows.
+  const tenantId = membership.tenantId;
   const credit = membership.membershipPlan?.includedCreditCents ?? 0;
   const marker = `invoice:${invoiceId}`;
-  const already = await rawDb.membershipBillingEvent.findFirst({
-    where: { customerMembershipId: membership.id, description: { contains: marker } },
-    select: { id: true },
-  });
-  if (!already) {
-    await rawDb.membershipBillingEvent.create({
+
+  await rawDb.$transaction(async (tx) => {
+    // Taken before anything that points at the membership is written: a
+    // billing event's foreign key takes a share lock on this row, and two
+    // deliveries that each hold that and then ask for this lock would deadlock.
+    await lockRow(tx, "CustomerMembership", membership.id, tenantId);
+
+    await tx.customerMembership.update({
+      where: { id: membership.id },
       data: {
-        tenantId: membership.tenantId,
-        customerMembershipId: membership.id,
-        type: "CHARGE",
-        amountCents: paidCents,
-        description: `${membership.membershipPlan?.name ?? "Membership"} — period paid (${marker})`,
-        occurredAt: new Date(event.created * 1000),
-      } as never,
+        status: "ACTIVE",
+        currentPeriodStart: start,
+        currentPeriodEnd: end,
+        nextBillingAt: end,
+        // Paid up: nothing is owed, so no failures and no grace are outstanding.
+        failedAttempts: 0,
+        dunningState: null,
+        pastDueSince: null,
+      },
     });
-    if (credit > 0) {
-      // The credit comes with the period that was paid for, not with signing
-      // up: a client who never completes the first payment gets nothing.
-      //
-      // It lands in the client's account credit, which is the balance their
-      // app shows and the one checkout can spend. The membership's own
-      // creditBalanceCents keeps the running total this plan has granted, for
-      // the clinic's billing history.
-      await adjustAccountCredit(getTenantDb(membership.tenantId), {
-        customerProfileId: membership.customerProfileId,
-        amountCents: credit,
-        type: "MEMBERSHIP_GRANT",
-        reason: `${membership.membershipPlan?.name ?? "Membership"} credit for this period`,
-      });
-      await rawDb.customerMembership.update({
-        where: { id: membership.id },
-        data: { creditBalanceCents: { increment: credit } },
-      });
-      await rawDb.membershipBillingEvent.create({
+
+    // One grant per invoice. The marker is the billing event's description,
+    // which is also what the clinic's dunning panel shows.
+    const already = await tx.membershipBillingEvent.findFirst({
+      where: { customerMembershipId: membership.id, description: { contains: marker } },
+      select: { id: true },
+    });
+    if (!already) {
+      await tx.membershipBillingEvent.create({
         data: {
           tenantId: membership.tenantId,
           customerMembershipId: membership.id,
-          type: "CREDIT_GRANT",
-          amountCents: credit,
-          description: `Included credit for this period (${marker})`,
+          type: "CHARGE",
+          amountCents: paidCents,
+          description: `${membership.membershipPlan?.name ?? "Membership"} — period paid (${marker})`,
           occurredAt: new Date(event.created * 1000),
         } as never,
       });
+      if (credit > 0) {
+        // The credit comes with the period that was paid for, not with signing
+        // up: a client who never completes the first payment gets nothing.
+        //
+        // It lands in the client's account credit, which is the balance their
+        // app shows and the one checkout can spend. The membership's own
+        // creditBalanceCents keeps the running total this plan has granted, for
+        // the clinic's billing history.
+        await adjustAccountCredit(
+          getTenantDb(tenantId),
+          {
+            customerProfileId: membership.customerProfileId,
+            amountCents: credit,
+            type: "MEMBERSHIP_GRANT",
+            reason: `${membership.membershipPlan?.name ?? "Membership"} credit for this period`,
+          },
+          { tx, tenantId },
+        );
+        await tx.customerMembership.update({
+          where: { id: membership.id },
+          data: { creditBalanceCents: { increment: credit } },
+        });
+        await tx.membershipBillingEvent.create({
+          data: {
+            tenantId: membership.tenantId,
+            customerMembershipId: membership.id,
+            type: "CREDIT_GRANT",
+            amountCents: credit,
+            description: `Included credit for this period (${marker})`,
+            occurredAt: new Date(event.created * 1000),
+          } as never,
+        });
+      }
     }
-  }
+  }, LOCKED_CLAIM);
 
   if (wasOff) {
     await recordActivity(getTenantDb(membership.tenantId), {
