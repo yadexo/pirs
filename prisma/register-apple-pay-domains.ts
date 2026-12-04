@@ -10,7 +10,7 @@
  * a domain already on an account is left alone.
  */
 import { pathToFileURL } from "node:url";
-import Stripe from "stripe";
+import { createStripe } from "../lib/stripe-client";
 import { rawDb } from "../lib/db";
 import { checkoutDomains, domainsApi, registerApplePayDomains } from "../lib/apple-pay-domains";
 import { AdminSetupError, arg, ask, confirmOrCancel, describeDatabase, exitWith } from "./admin-cli";
@@ -41,7 +41,7 @@ async function main() {
 
   await confirmOrCancel(`About to register ${domains.join(", ")} for Apple Pay on ${clinics.length} clinic account(s): ${clinics.map((c) => c.slug).join(", ")}`);
 
-  const api = domainsApi(new Stripe(process.env.STRIPE_SECRET_KEY));
+  const api = domainsApi(createStripe(process.env.STRIPE_SECRET_KEY));
   let failures = 0;
   for (const clinic of clinics) {
     const results = await registerApplePayDomains(api, clinic.stripeAccountId!, domains);

@@ -11,7 +11,8 @@
  * which is the fix when the webhook never arrived.
  */
 import { pathToFileURL } from "node:url";
-import Stripe from "stripe";
+import type Stripe from "stripe";
+import { createStripe } from "../lib/stripe-client";
 import { rawDb } from "../lib/db";
 import { deriveStripeStatus, syncClinicFromAccount } from "../lib/stripe-status";
 import { AdminSetupError, arg, ask, describeDatabase, exitWith, flag } from "./admin-cli";
@@ -114,7 +115,7 @@ async function main() {
   if (!clinic.stripeAccountId) throw new AdminSetupError(`${clinic.name} has no Stripe account connected at all (status ${clinic.stripeStatus}).`);
 
   // GET /v1/accounts/:id, which Stripe answers in the v1 shape for v2 accounts too.
-  const account = await new Stripe(process.env.STRIPE_SECRET_KEY).accounts.retrieve(clinic.stripeAccountId);
+  const account = await createStripe(process.env.STRIPE_SECRET_KEY).accounts.retrieve(clinic.stripeAccountId);
   const report = buildReport(clinic.name, clinic as StoredStripe, account);
   print(report);
 

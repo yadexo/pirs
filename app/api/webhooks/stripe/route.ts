@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Stripe from "stripe";
+import { createStripe } from "@/lib/stripe-client";
 import { alreadyProcessed, forgetProcessed, handleStripeEvent, markProcessed } from "@/lib/stripe-webhook";
 import { verifyWithAnySecret, webhookSecrets } from "@/lib/stripe-webhook-secrets";
 import { reportCaught } from "@/lib/observability";
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!signature) return NextResponse.json({ error: "Missing signature." }, { status: 400 });
 
   const body = await req.text();
-  const stripe = new Stripe(stripeKey);
+  const stripe = createStripe(stripeKey);
 
   const verified = verifyWithAnySecret(body, signature, secrets, (payload, sig, secret) =>
     stripe.webhooks.constructEvent(payload, sig, secret),

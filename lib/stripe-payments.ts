@@ -1,6 +1,7 @@
 import "server-only";
-import Stripe from "stripe";
+import type Stripe from "stripe";
 import { rawDb } from "@/lib/db";
+import { createStripe } from "@/lib/stripe-client";
 import { applicationFeeCents } from "@/lib/platform-fee";
 import { isStripeConfigured, StripeNotConfiguredError } from "@/lib/stripe-connect";
 import type { Currency } from "@/lib/currency";
@@ -25,7 +26,7 @@ export class ClinicNotAcceptingPaymentsError extends Error {
 export function stripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new StripeNotConfiguredError();
-  return new Stripe(key);
+  return createStripe(key);
 }
 
 /**

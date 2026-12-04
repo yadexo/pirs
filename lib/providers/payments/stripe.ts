@@ -1,4 +1,4 @@
-import Stripe from "stripe";
+import { createStripe } from "@/lib/stripe-client";
 import type { PaymentIntentResult, PaymentProvider, RefundResult, SubscriptionResult } from "./types";
 
 function getClient() {
@@ -8,7 +8,7 @@ function getClient() {
       "STRIPE_SECRET_KEY is not set. Set PAYMENT_PROVIDER=mock, or configure Stripe keys in .env (see .env.example).",
     );
   }
-  return new Stripe(key);
+  return createStripe(key);
 }
 
 const statusMap: Record<string, PaymentIntentResult["status"]> = {

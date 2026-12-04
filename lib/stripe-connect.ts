@@ -1,6 +1,7 @@
 import "server-only";
-import Stripe from "stripe";
+import type Stripe from "stripe";
 import type { StripeConnectStatus } from "@prisma/client";
+import { createStripe } from "@/lib/stripe-client";
 import { rawDb } from "@/lib/db";
 import { deriveStripeStatus, syncClinicFromAccount } from "@/lib/stripe-status";
 
@@ -71,7 +72,7 @@ export function isStripeConfigured(): boolean {
 export function stripeClient(config?: Stripe.StripeConfig): StripeConnectClient {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new StripeNotConfiguredError();
-  const stripe = new Stripe(key, config);
+  const stripe = createStripe(key, config);
   // The installed SDK has no typed v2 Accounts methods; rawRequest sends /v2
   // paths as JSON with the v2 headers. The API version is pinned per request so
   // the rest of the app keeps its own.
