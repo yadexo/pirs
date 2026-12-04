@@ -255,7 +255,8 @@ describe("refunding an order", () => {
 
   it("frees the amount again when Stripe refuses, so the rest stays refundable", async () => {
     const order = await paidOrder(5_000);
-    stripeRefund.mockRejectedValueOnce(new Error("Your connected account has insufficient funds"));
+    // A refusal, as the Stripe SDK raises it: a 400 that made no refund.
+    stripeRefund.mockRejectedValueOnce(Object.assign(new Error("Your connected account has insufficient funds"), { type: "StripeInvalidRequestError", statusCode: 400 }));
 
     expect(await refundOrderAction(clinic, { orderId: order.id, amount: "20" })).toMatchObject({ error: expect.stringContaining("insufficient funds") });
 

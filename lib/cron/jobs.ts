@@ -6,6 +6,7 @@ import { getTenantDb } from "@/lib/tenant-db";
 import { releaseFailedOrder } from "@/lib/order-completion";
 import { cancelDirectCharge, retrieveDirectCharge } from "@/lib/stripe-payments";
 import { settleSucceededPayment } from "@/lib/payment-settlement";
+import { settleUnclearRefunds } from "@/lib/refunds";
 import { runMarketing } from "@/lib/cron/marketing";
 import { PAST_DUE_GRACE_MS } from "@/lib/membership-status";
 import { notifyMembershipSuspended } from "@/lib/client-notifications";
@@ -119,12 +120,15 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
       await reportCaught("Order still pending after the cleanup's cut-off; it will not be checked again", "cron:cleanup:gave-up", { order: order.id, tenant: order.tenantId });
     }
 
+    // Card refunds whose outcome we never heard, settled from Stripe (M-4).
+    const refunds = await settleUnclearRefunds(now);
+
     // Stripe only replays an event for a few days; older markers are dead weight.
     const { count: stripeEvents } = await rawDb.processedStripeEvent.deleteMany({
       where: { processedAt: { lt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) } },
     });
 
-    return { rateLimits, resetTokens, impersonationsClosed: stale.length, abandonedOrders: released, lostWebhookOrders: completed, pendingGivenUp: givenUp.length, stripeEvents };
+    return { rateLimits, resetTokens, impersonationsClosed: stale.length, abandonedOrders: released, lostWebhookOrders: completed, pendingGivenUp: givenUp.length, refundsSettled: refunds.settled, refundsFailed: refunds.failed, stripeEvents };
   },
 
   /**

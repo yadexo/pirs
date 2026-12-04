@@ -1,7 +1,8 @@
 import "server-only";
 import type { TenantDb } from "@/lib/tenant-db";
+import { rawDb } from "@/lib/db";
 import { getPaymentProvider } from "@/lib/providers/payments";
-import { refundDirectCharge } from "@/lib/stripe-payments";
+import { findDirectRefund, refundDirectCharge, stripeRefused, type RefundState } from "@/lib/stripe-payments";
 import { voidItemsForOrder } from "@/lib/redeemable";
 import { adjustAccountCredit } from "@/lib/account-credit";
 import { notifyRefundProcessed } from "@/lib/client-notifications";
@@ -131,7 +132,8 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
    * second; a genuinely separate refund of the same amount is a different
    * claim, so it is not collapsed into the first.
    */
-  let result: { providerRefundId: string; status: "PENDING" | "SUCCEEDED" | "FAILED" };
+  let result: { providerRefundId: string; status: RefundState };
+  const fully = amountCents >= remaining;
   const viaStripe = payment.provider === "STRIPE" && payment.stripeAccountId && payment.providerPaymentId;
   /** Nothing was charged to a card, so the money goes back where it came from. */
   const viaCredit = payment.provider === "ACCOUNT_CREDIT";
@@ -171,15 +173,38 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
         // The platform's cut goes back with the client's money.
         hasApplicationFee: REFUND_RETURNS_PLATFORM_FEE && payment.applicationFeeCents > 0,
         idempotencyKey: `refund-${claim.id}`,
+        refundId: claim.id,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Stripe refused the refund.";
-      await reportCaught(err, "refund:stripe", { payment: payment.id, refund: claim.id, account: payment.stripeAccountId });
-      // The money never moved, so the claim must not keep holding the
-      // remainder — otherwise a Stripe error would make the rest of the
-      // payment permanently unrefundable.
-      await db.refund.updateMany({ where: { id: claim.id }, data: { status: "FAILED" } });
-      return { error: `Stripe couldn't refund this payment: ${message}` };
+      const where = { payment: payment.id, refund: claim.id, account: payment.stripeAccountId };
+      await reportCaught(err, "refund:stripe", where);
+      const refused = async () => {
+        // The money never moved, so the claim must not keep holding the
+        // remainder — otherwise a Stripe error would make the rest of the
+        // payment permanently unrefundable.
+        await db.refund.updateMany({ where: { id: claim.id }, data: { status: "FAILED" } });
+        return { error: `Stripe couldn't refund this payment: ${message}` };
+      };
+      if (stripeRefused(err)) return refused();
+
+      // A timeout or a dropped connection: Stripe may have made the refund
+      // and its answer been lost. Marking the claim FAILED here once freed
+      // the amount, the clinic pressed again, and the new claim's new key
+      // made Stripe refund the money a second time
+      // (docs/security/review-2026-12.md, M-4). So ask Stripe what it has.
+      let found: Awaited<ReturnType<typeof findDirectRefund>>;
+      try {
+        found = await findDirectRefund({ stripeAccountId: payment.stripeAccountId!, paymentIntentId: payment.providerPaymentId!, refundId: claim.id });
+      } catch (checkErr) {
+        // Unknown either way. The claim stays PENDING and keeps holding the
+        // amount, so it cannot be refunded twice; the refund webhook or the
+        // hourly cleanup (settleUnclearRefunds) settles it from Stripe.
+        await reportCaught(checkErr, "refund:check", where);
+        return { ok: true, refundId: claim.id, amountCents, status: "PENDING", fully };
+      }
+      if (!found) return refused();
+      result = found;
     }
   } else {
     const provider = getPaymentProvider();
@@ -191,8 +216,6 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
     data: { status: result.status, providerRefundId: result.providerRefundId },
     select: { id: true },
   });
-
-  const fully = amountCents >= remaining;
 
   if (result.status === "SUCCEEDED") {
     // Stripe's webhook owns what happens to the order, so that a refund made
@@ -209,4 +232,64 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
   }
 
   return { ok: true, refundId: refund.id, amountCents, status: result.status, fully };
+}
+
+/** How long a Stripe refund may stay PENDING before the cleanup asks Stripe about it. */
+const UNCLEAR_REFUND_MS = 60 * 60 * 1000;
+
+/**
+ * Settles card refunds still PENDING an hour on, from what Stripe has.
+ *
+ * Mostly these are refunds whose answer never reached us (see refundPayment),
+ * or bank refunds Stripe is still processing. A refund Stripe has is settled
+ * from it; one Stripe never made is marked FAILED, which frees the amount.
+ * Those Stripe is still processing are left as they are and looked at again
+ * later — each row checked moves to the back of the queue, so a group of
+ * slow ones cannot take every place in a run. Part of the hourly cleanup.
+ */
+export async function settleUnclearRefunds(now = new Date(), batch = 100): Promise<{ settled: number; failed: number }> {
+  const unclear = await rawDb.refund.findMany({
+    where: {
+      status: "PENDING",
+      createdAt: { lt: new Date(now.getTime() - UNCLEAR_REFUND_MS) },
+      payment: { provider: "STRIPE", providerPaymentId: { not: null }, stripeAccountId: { not: null } },
+    },
+    select: { id: true, tenantId: true, providerRefundId: true, payment: { select: { id: true, providerPaymentId: true, stripeAccountId: true } } },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: batch,
+  });
+  let settled = 0;
+  let failed = 0;
+  for (const row of unclear) {
+    const where = { refund: row.id, payment: row.payment.id, account: row.payment.stripeAccountId! };
+    let found: Awaited<ReturnType<typeof findDirectRefund>>;
+    try {
+      found = await findDirectRefund({
+        stripeAccountId: row.payment.stripeAccountId!,
+        paymentIntentId: row.payment.providerPaymentId!,
+        refundId: row.id,
+        providerRefundId: row.providerRefundId,
+      });
+    } catch (err) {
+      await reportCaught(err, "cron:cleanup:refund-check", where);
+      continue;
+    }
+    if (!found && row.providerRefundId) {
+      // Stripe told us about this refund once and no longer lists it. Not
+      // something to guess at: it keeps holding the amount, and is reported.
+      await reportCaught("A refund Stripe once confirmed is no longer listed there", "cron:cleanup:refund-missing", where);
+      await rawDb.refund.updateMany({ where: { id: row.id, tenantId: row.tenantId }, data: { updatedAt: now } });
+      continue;
+    }
+    // Never made: the amount is refundable again. Otherwise settled from
+    // Stripe, or, while Stripe is still processing it, only marked as checked.
+    const status = found ? found.status : "FAILED";
+    const changed = await rawDb.refund.updateMany({
+      where: { id: row.id, tenantId: row.tenantId, status: "PENDING" },
+      data: { status, providerRefundId: found?.providerRefundId ?? row.providerRefundId, updatedAt: now },
+    });
+    if (changed.count && status === "SUCCEEDED") settled++;
+    if (changed.count && status === "FAILED") failed++;
+  }
+  return { settled, failed };
 }

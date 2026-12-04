@@ -183,18 +183,65 @@ export async function refundDirectCharge(params: {
    * request gets back the refund Stripe already made rather than a second one.
    */
   idempotencyKey?: string;
-}): Promise<{ providerRefundId: string; status: "PENDING" | "SUCCEEDED" | "FAILED" }> {
+  /**
+   * Our Refund row's id, kept on the refund at Stripe. It is how a refund
+   * whose answer never reached us is found again (findDirectRefund).
+   */
+  refundId?: string;
+}): Promise<{ providerRefundId: string; status: RefundState }> {
   const refund = await stripe().refunds.create(
     {
       payment_intent: params.paymentIntentId,
       amount: params.amountCents,
       ...(params.hasApplicationFee ? { refund_application_fee: true } : {}),
-      ...(params.reason ? { metadata: { reason: params.reason } } : {}),
+      ...(params.reason || params.refundId
+        ? { metadata: { ...(params.reason ? { reason: params.reason } : {}), ...(params.refundId ? { refundId: params.refundId } : {}) } }
+        : {}),
     },
     { stripeAccount: params.stripeAccountId, ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}) },
   );
-  return {
-    providerRefundId: refund.id,
-    status: refund.status === "succeeded" ? "SUCCEEDED" : refund.status === "failed" ? "FAILED" : "PENDING",
-  };
+  return { providerRefundId: refund.id, status: refundStateOf(refund.status) };
+}
+
+export type RefundState = "PENDING" | "SUCCEEDED" | "FAILED";
+
+/** Stripe's refund status as ours: a cancelled refund gave nothing back, like a failed one. */
+export function refundStateOf(status: string | null | undefined): RefundState {
+  if (status === "succeeded") return "SUCCEEDED";
+  if (status === "failed" || status === "canceled") return "FAILED";
+  return "PENDING";
+}
+
+/**
+ * Whether an error from Stripe means Stripe refused the request, so nothing
+ * was done: a bad request, a card error, or any 4xx other than a conflict
+ * (409) or a rate limit (429). A timeout, a dropped connection or a 5xx is
+ * not a refusal — the request may well have gone through
+ * (docs/security/review-2026-12.md, M-4).
+ */
+export function stripeRefused(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const { type, statusCode } = err as { type?: unknown; statusCode?: unknown };
+  if (type === "StripeInvalidRequestError" || type === "StripeCardError") return true;
+  return typeof statusCode === "number" && statusCode >= 400 && statusCode < 500 && statusCode !== 409 && statusCode !== 429;
+}
+
+/**
+ * The refund at Stripe that one of our Refund rows asked for, if Stripe has
+ * one: matched by its id when we have it, otherwise by the row id we sent as
+ * `metadata.refundId`. Null when Stripe has no such refund, which means it was
+ * never made. Throws when Stripe can't be asked.
+ */
+export async function findDirectRefund(params: {
+  stripeAccountId: string;
+  paymentIntentId: string;
+  refundId: string;
+  providerRefundId?: string | null;
+}): Promise<{ providerRefundId: string; status: RefundState } | null> {
+  for await (const refund of stripe().refunds.list({ payment_intent: params.paymentIntentId, limit: 100 }, { stripeAccount: params.stripeAccountId })) {
+    if ((params.providerRefundId && refund.id === params.providerRefundId) || refund.metadata?.refundId === params.refundId) {
+      return { providerRefundId: refund.id, status: refundStateOf(refund.status) };
+    }
+  }
+  return null;
 }
