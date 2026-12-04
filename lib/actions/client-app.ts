@@ -10,6 +10,7 @@ import { clinicZone } from "@/lib/clinic-zone";
 import { inAppBookingsOn } from "@/lib/in-app-bookings";
 import { addCalendarMonths, addDays, todayIn } from "@/lib/clinic-time";
 import { lockRow, LOCKED_CLAIM } from "@/lib/row-lock";
+import type { Prisma } from "@prisma/client";
 import type { TenantDb } from "@/lib/tenant-db";
 import { adjustLoyaltyPoints, InsufficientPointsError, rewardDiscountCents } from "@/lib/loyalty";
 import { getPaymentProvider } from "@/lib/providers/payments";
@@ -554,27 +555,44 @@ export type CheckoutResult =
  * asks for "€500 of credit" gets whatever they actually have, up to the bill.
  */
 /**
- * Takes one use of a limited promotion for this order, if any are left.
+ * Locks a limited promotion's row and says whether this client may still use
+ * it. The caller records the use (a PromotionRedemption) in the same
+ * transaction, before the lock is released.
  *
- * Under a lock on the promotion's row, so simultaneous checkouts count each
- * other's uses: the per-client and overall limits are checked against every
- * use already taken, paid or still pending, and the use is recorded before
- * the lock is released. Returns false when the limit is reached.
+ * Under the lock, simultaneous checkouts count each other's uses: the
+ * per-client and overall limits are checked against every use already taken,
+ * paid or still pending.
+ *
+ * Must run before the order is inserted. The order's foreign key to the
+ * promotion takes a share lock on this row, and two checkouts that each hold
+ * that and then ask for this lock deadlock on each other.
  */
-async function reservePromotion(tenantId: string, promotionId: string, customerProfileId: string, orderId: string, discountCents: number): Promise<boolean> {
-  return rawDb.$transaction(async (tx) => {
-    if (!(await lockRow(tx, "Promotion", promotionId, tenantId))) return false;
-    const promotion = await tx.promotion.findFirst({ where: { id: promotionId, tenantId }, select: { perCustomerLimit: true, usageLimit: true } });
-    if (!promotion) return false;
-    const [mine, all] = await Promise.all([
-      promotion.perCustomerLimit != null ? tx.promotionRedemption.count({ where: { tenantId, promotionId, customerProfileId } }) : 0,
-      promotion.usageLimit != null ? tx.promotionRedemption.count({ where: { tenantId, promotionId } }) : 0,
-    ]);
-    if (promotion.perCustomerLimit != null && mine >= promotion.perCustomerLimit) return false;
-    if (promotion.usageLimit != null && all >= promotion.usageLimit) return false;
-    await tx.promotionRedemption.create({ data: { tenantId, promotionId, customerProfileId, orderId, discountAppliedCents: discountCents } });
-    return true;
-  }, LOCKED_CLAIM);
+async function promotionUseLeft(tx: Prisma.TransactionClient, tenantId: string, promotionId: string, customerProfileId: string): Promise<boolean> {
+  if (!(await lockRow(tx, "Promotion", promotionId, tenantId))) return false;
+  const promotion = await tx.promotion.findFirst({ where: { id: promotionId, tenantId }, select: { perCustomerLimit: true, usageLimit: true } });
+  if (!promotion) return false;
+  const [mine, all] = await Promise.all([
+    promotion.perCustomerLimit != null ? tx.promotionRedemption.count({ where: { tenantId, promotionId, customerProfileId } }) : 0,
+    promotion.usageLimit != null ? tx.promotionRedemption.count({ where: { tenantId, promotionId } }) : 0,
+  ]);
+  if (promotion.perCustomerLimit != null && mine >= promotion.perCustomerLimit) return false;
+  if (promotion.usageLimit != null && all >= promotion.usageLimit) return false;
+  return true;
+}
+
+/**
+ * A reservation the checkout could not make. Thrown inside the transaction so
+ * everything already taken rolls back with it, and turned into the client's
+ * message afterwards (the wording needs reads that do not belong inside it).
+ */
+class CheckoutRefused extends Error {
+  constructor(
+    readonly key: ClientErrorKey,
+    readonly params?: Record<string, string>,
+  ) {
+    super(`checkout refused: ${key}`);
+    this.name = "CheckoutRefused";
+  }
 }
 
 export async function clientCheckoutAction(
@@ -668,142 +686,157 @@ export async function clientCheckoutAction(
   if (payment.mode === "blocked" && totalCents > 0) return clientError(user.id, "paymentsBlocked");
   const provider = getPaymentProvider();
 
-  const order = await db.order.create({
-    data: {
-      customerProfileId: user.customerProfileId!,
-      orderNumber,
-      currency,
-      status: "PENDING",
-      subtotalCents,
-      discountCents,
-      promotionId: applied?.promotionId ?? null,
-      loyaltyDiscountCents,
-      loyaltyPointsRedeemed: pointsRedeemed,
-      taxCents,
-      creditAppliedCents,
-      totalCents,
-      items: {
-        create: items.map((i) => ({
-          itemType: i.itemType,
-          serviceId: i.serviceId,
-          productId: i.productId,
-          // Without this the sessions a package was bought for would have
-          // nothing to point at when the order is paid.
-          packageId: i.packageId,
-          name: i.service?.name ?? i.product?.name ?? i.package?.name ?? "Item",
-          quantity: i.quantity,
-          unitPriceCents: i.unitPriceCents,
-          totalCents: i.unitPriceCents * i.quantity,
-          taxCents: 0,
-        })),
-      },
-    } as never,
-    include: { items: true },
-  });
+  const tenantId = user.tenantId!;
+  const customerProfileId = user.customerProfileId!;
 
-  // Reserve points and stock before charging. Each is an atomic conditional
-  // update, so two clients cannot both take the last item and two checkouts
-  // cannot spend the same points. Anything reserved is released if a later
-  // step fails, so a failed checkout leaves balances and stock unchanged.
-  const reserved = { points: 0, credit: 0, stock: [] as { productId: string; quantity: number }[] };
-  const release = async () => {
-    await rawDb.promotionRedemption.deleteMany({ where: { orderId: order.id, tenantId: user.tenantId! } });
-    for (const r of reserved.stock) {
-      await db.product.updateMany({ where: { id: r.productId }, data: { inventoryQuantity: { increment: r.quantity } } });
-    }
-    if (reserved.points > 0) {
-      await adjustLoyaltyPoints(db, {
-        customerProfileId: user.customerProfileId!,
-        points: reserved.points,
-        type: "REFUNDED",
-        reason: `Order ${orderNumber} did not complete`,
-        relatedOrderId: order.id,
+  /**
+   * The order and everything it holds, made together or not at all: the
+   * offer's use, the stock, the points and the credit. Each reservation is
+   * still a conditional write, so two checkouts cannot take the last item or
+   * spend the same credit — and if any of them is refused, or anything
+   * fails, the whole order rolls back with nothing left to undo. It used to
+   * make the order first and take each reservation separately, undoing them
+   * with a release of its own; a failure inside that release left the order
+   * PENDING with some reservations given back, and the hourly cleanup then
+   * gave all of them back again (docs/security/review-2026-12.md, M-2).
+   *
+   * Locks are taken in the order the release takes them — products, then the
+   * client's own row — so a checkout and a release cannot deadlock.
+   */
+  let order: { id: string };
+  try {
+    order = await rawDb.$transaction(async (tx) => {
+      // A limited offer is taken when the order is made, not when it is paid:
+      // counted at payment, five simultaneous checkouts all used a once-only
+      // discount (docs/security/review-2026-11-pass2.md, P-6). Checked before
+      // the order exists (see promotionUseLeft); a failed order gives the use
+      // back (releaseFailedOrder).
+      const promotionId = applied?.promotionId && discountCents > 0 ? applied.promotionId : null;
+      if (promotionId && !(await promotionUseLeft(tx, tenantId, promotionId, customerProfileId))) throw new CheckoutRefused("offerTaken");
+
+      const placed = await tx.order.create({
+        data: {
+          tenantId,
+          customerProfileId,
+          orderNumber,
+          currency,
+          status: "PENDING",
+          subtotalCents,
+          discountCents,
+          promotionId: applied?.promotionId ?? null,
+          loyaltyDiscountCents,
+          loyaltyPointsRedeemed: pointsRedeemed,
+          taxCents,
+          creditAppliedCents,
+          totalCents,
+          items: {
+            create: items.map((i) => ({
+              itemType: i.itemType,
+              serviceId: i.serviceId,
+              productId: i.productId,
+              // Without this the sessions a package was bought for would have
+              // nothing to point at when the order is paid.
+              packageId: i.packageId,
+              name: i.service?.name ?? i.product?.name ?? i.package?.name ?? "Item",
+              quantity: i.quantity,
+              unitPriceCents: i.unitPriceCents,
+              totalCents: i.unitPriceCents * i.quantity,
+              taxCents: 0,
+            })),
+          },
+        },
+        select: { id: true },
       });
-    }
-    if (reserved.credit > 0) {
-      await adjustAccountCredit(db, {
-        customerProfileId: user.customerProfileId!,
-        amountCents: reserved.credit,
-        type: "REFUND",
-        reason: `Order ${orderNumber} did not complete`,
-        relatedOrderId: order.id,
-      });
-    }
-  };
-  const abandon = async (message: string) => {
-    await release();
-    await db.order.updateMany({ where: { id: order.id }, data: { status: "FAILED" } });
+
+      if (promotionId) {
+        await tx.promotionRedemption.create({ data: { tenantId, promotionId, customerProfileId, orderId: placed.id, discountAppliedCents: discountCents } });
+      }
+
+      // Same order as the release: product rows by id, then the client's row.
+      const productLines = items
+        .filter((i): i is typeof i & { productId: string } => i.itemType === "PRODUCT" && !!i.productId)
+        .sort((a, b) => (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
+      for (const i of productLines) {
+        const taken = await tx.product.updateMany({
+          where: { id: i.productId, tenantId, inventoryQuantity: { gte: i.quantity } },
+          data: { inventoryQuantity: { decrement: i.quantity } },
+        });
+        if (taken.count === 0) throw i.product?.name ? new CheckoutRefused("soldOutJustNow", { name: i.product.name }) : new CheckoutRefused("itemSoldOut");
+      }
+
+      if (pointsRedeemed > 0) {
+        try {
+          await adjustLoyaltyPoints(
+            db,
+            {
+              customerProfileId,
+              points: -pointsRedeemed,
+              type: "REDEEMED",
+              reason: `Redeemed on order ${orderNumber}`,
+              relatedOrderId: placed.id,
+              relatedRewardId: rewardId ?? undefined,
+            },
+            { tx, tenantId },
+          );
+        } catch (err) {
+          if (err instanceof InsufficientPointsError) throw new CheckoutRefused("notEnoughPoints");
+          throw err;
+        }
+      }
+      if (creditAppliedCents > 0) {
+        try {
+          await adjustAccountCredit(
+            db,
+            { customerProfileId, amountCents: -creditAppliedCents, type: "REDEEMED", reason: `Applied to order ${orderNumber}`, relatedOrderId: placed.id },
+            { tx, tenantId },
+          );
+        } catch (err) {
+          // Another checkout spent it first. Nothing is charged and nothing is
+          // kept; the client can try again with what they have left.
+          if (err instanceof InsufficientCreditError) throw new CheckoutRefused("creditChanged");
+          throw err;
+        }
+      }
+
+      // Paid for entirely out of credit: there is nothing to ask a card for,
+      // and the money was collected when the credit was granted. A payment
+      // row records what settled it, so the order is not a sale with no
+      // payment behind it. Written with the order, so an order whose
+      // completion fails below still says how it was paid, and the cleanup
+      // that releases it cancels this row with it.
+      if (totalCents === 0) {
+        await tx.payment.create({
+          data: {
+            tenantId,
+            orderId: placed.id,
+            provider: "ACCOUNT_CREDIT",
+            // What settled it, not what a card was charged: refunding this
+            // gives the credit back rather than touching a bank.
+            amountCents: creditAppliedCents,
+            currency,
+            status: "SUCCEEDED",
+          },
+        });
+      }
+      return placed;
+    }, LOCKED_CLAIM);
+  } catch (err) {
+    if (err instanceof CheckoutRefused) return { error: await clientErrorText(user.id, err.key, err.params) };
+    throw err;
+  }
+
+  /**
+   * After the order is committed there is one way to undo it:
+   * releaseFailedOrder, the same one the webhook, the cleanup and the client
+   * abandoning use. Its PENDING→FAILED claim decides which of them gives
+   * everything back, once.
+   */
+  const fail = async (message: string) => {
+    await releaseFailedOrder(db, order.id, "the payment could not be completed");
     return { error: message };
   };
 
-  // A limited offer is taken when the order is made, not when it is paid:
-  // counted at payment, five simultaneous checkouts all used a once-only
-  // discount (docs/security/review-2026-11-pass2.md, P-6). A failed order
-  // gives the use back (release above, and releaseFailedOrder).
-  if (applied?.promotionId && discountCents > 0) {
-    const taken = await reservePromotion(user.tenantId!, applied.promotionId, user.customerProfileId!, order.id, discountCents);
-    if (!taken) return abandon(await clientErrorText(user.id, "offerTaken"));
-  }
-
-  if (pointsRedeemed > 0) {
-    try {
-      await adjustLoyaltyPoints(db, {
-        customerProfileId: user.customerProfileId!,
-        points: -pointsRedeemed,
-        type: "REDEEMED",
-        reason: `Redeemed on order ${orderNumber}`,
-        relatedOrderId: order.id,
-        relatedRewardId: rewardId ?? undefined,
-      });
-      reserved.points = pointsRedeemed;
-    } catch (err) {
-      if (err instanceof InsufficientPointsError) return abandon(await clientErrorText(user.id, "notEnoughPoints"));
-      throw err;
-    }
-  }
-  if (creditAppliedCents > 0) {
-    try {
-      await adjustAccountCredit(db, {
-        customerProfileId: user.customerProfileId!,
-        amountCents: -creditAppliedCents,
-        type: "REDEEMED",
-        reason: `Applied to order ${orderNumber}`,
-        relatedOrderId: order.id,
-      });
-      reserved.credit = creditAppliedCents;
-    } catch (err) {
-      // Another checkout spent it first. Nothing is charged and nothing is
-      // kept; the client can try again with what they have left.
-      if (err instanceof InsufficientCreditError) return abandon(await clientErrorText(user.id, "creditChanged"));
-      throw err;
-    }
-  }
-
-  for (const i of items) {
-    if (i.itemType !== "PRODUCT" || !i.productId) continue;
-    const taken = await db.product.updateMany({
-      where: { id: i.productId, inventoryQuantity: { gte: i.quantity } },
-      data: { inventoryQuantity: { decrement: i.quantity } },
-    });
-    if (taken.count === 0) return abandon(i.product?.name ? await clientErrorText(user.id, "soldOutJustNow", { name: i.product.name }) : await clientErrorText(user.id, "itemSoldOut"));
-    reserved.stock.push({ productId: i.productId, quantity: i.quantity });
-  }
-
-  // Paid for entirely out of credit: there is nothing to ask a card for, and
-  // the money was collected when the credit was granted. A payment row records
-  // what settled it, so the order is not a sale with no payment behind it.
   if (totalCents === 0) {
-    await db.payment.create({
-      data: {
-        orderId: order.id,
-        provider: "ACCOUNT_CREDIT",
-        // What settled it, not what a card was charged: refunding this gives
-        // the credit back rather than touching a bank.
-        amountCents: creditAppliedCents,
-        currency,
-        status: "SUCCEEDED",
-      } as never,
-    });
     const { pointsEarned } = await completePaidOrder(db, order.id);
     await createItemsForOrder(order.id);
     await createPackagesForOrder(order.id);
@@ -825,7 +858,7 @@ export async function clientCheckoutAction(
         subtotalCents: Math.max(0, subtotalCents - discountCents),
         currency,
         description: `Order ${orderNumber}`,
-        metadata: { orderId: order.id, orderNumber, tenantId: user.tenantId!, customerProfileId: user.customerProfileId! },
+        metadata: { orderId: order.id, orderNumber, tenantId, customerProfileId },
         idempotencyKey: `order-${order.id}`,
       });
       await db.payment.create({
@@ -850,7 +883,7 @@ export async function clientCheckoutAction(
       };
     } catch (err) {
       await reportCaught(err, "checkout:payment", { order: order.id });
-      return abandon(await clientErrorText(user.id, "paymentStartFailed"));
+      return fail(await clientErrorText(user.id, "paymentStartFailed"));
     }
   }
 
@@ -858,7 +891,7 @@ export async function clientCheckoutAction(
   const intent = await provider.createIntent({
     amountCents: totalCents,
     currency,
-    customerRef: user.customerProfileId!,
+    customerRef: customerProfileId,
     description: `Order ${orderNumber}`,
     // An environment setting, never an argument the caller chose: this action
     // is a live endpoint, and "fail this payment" is not the client's to say.
@@ -879,7 +912,7 @@ export async function clientCheckoutAction(
 
   if (intent.status !== "SUCCEEDED") {
     // Basket intentionally stays OPEN so the client can retry.
-    return abandon(intent.failureReason ?? (await clientErrorText(user.id, "paymentFailed")));
+    return fail(intent.failureReason ?? (await clientErrorText(user.id, "paymentFailed")));
   }
 
   const { pointsEarned } = await completePaidOrder(db, order.id);

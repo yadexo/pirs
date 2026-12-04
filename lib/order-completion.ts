@@ -192,6 +192,14 @@ export async function releaseFailedOrder(db: TenantDb, orderId: string, reason: 
       where: { tenantId, orderId: order.id, status: "REQUESTED" },
       data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: "Payment was not completed" },
     });
+    // An order paid in full by credit carries a SUCCEEDED credit payment from
+    // the moment it is placed. The credit has just come back above, so that
+    // row must stop looking refundable — otherwise the clinic could give the
+    // same credit back a second time from the order's refund button.
+    await tx.payment.updateMany({
+      where: { tenantId, orderId: order.id, provider: "ACCOUNT_CREDIT", status: "SUCCEEDED" },
+      data: { status: "CANCELLED", failureReason: `Released: ${reason}` },
+    });
     return true;
   }, LOCKED_CLAIM);
 }
