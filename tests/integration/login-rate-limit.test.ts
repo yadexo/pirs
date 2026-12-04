@@ -52,7 +52,9 @@ describe("sign-in rate limiting", () => {
 
   it("locks the IP after enough attempts spread across different accounts", async () => {
     // None of these accounts need to exist — the IP check runs before any
-    // lookup, same as it would for a botnet trying addresses at random.
+    // lookup, same as it would for a botnet trying addresses at random. Each
+    // attempt still runs a real bcrypt compare, so it gets the same allowance
+    // as the test above.
     const stamp = Date.now();
     const ip = "198.51.100.42";
 
@@ -67,7 +69,7 @@ describe("sign-in rate limiting", () => {
     }
     expect(limited).toBeTruthy();
     expect(limited!.message).toMatch(/^__rate_limited__:\d+/);
-  });
+  }, 60000);
 
   it("never throws for a null credentials object (Auth.js's own CredentialsSignin handles that)", async () => {
     await expect(authorizeCredentials(undefined, "staff", "203.0.113.1")).resolves.toBeNull();
