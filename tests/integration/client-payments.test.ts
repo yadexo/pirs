@@ -274,7 +274,6 @@ describe("client payments on the clinic's Stripe account", () => {
           id: "ch_refunded",
           payment_intent: payment.providerPaymentId,
           amount_refunded: payment.amountCents,
-          refunds: { data: [{ id: "re_test_1", amount: payment.amountCents, status: "succeeded" }] },
         },
       },
     } as unknown as Stripe.Event);
@@ -303,19 +302,22 @@ describe("client payments on the clinic's Stripe account", () => {
 
   it("records a refund made in the clinic's own Stripe dashboard", async () => {
     const payment = await rawDb.payment.findFirstOrThrow({ where: { tenantId: clinic, status: "DISPUTED" } });
+    const half = Math.round(payment.amountCents / 2);
+    // The refund itself arrives as refund.created; charge.refunded, which no
+    // longer lists the refunds, moves the order.
+    await handleStripeEvent({
+      id: `evt_refund_created_${stamp}`,
+      type: "refund.created",
+      created: Math.floor(Date.now() / 1000),
+      account: ACCOUNT,
+      data: { object: { id: "re_dash_1", payment_intent: payment.providerPaymentId, amount: half, status: "succeeded", reason: "requested_by_customer", metadata: {} } },
+    } as unknown as Stripe.Event);
     const event = {
       id: `evt_refund_${stamp}`,
       type: "charge.refunded",
       created: Math.floor(Date.now() / 1000),
       account: ACCOUNT,
-      data: {
-        object: {
-          id: "ch_2",
-          payment_intent: payment.providerPaymentId,
-          amount_refunded: Math.round(payment.amountCents / 2),
-          refunds: { data: [{ id: "re_dash_1", amount: Math.round(payment.amountCents / 2), status: "succeeded", reason: "requested_by_customer" }] },
-        },
-      },
+      data: { object: { id: "ch_2", payment_intent: payment.providerPaymentId, amount_refunded: half } },
     } as unknown as Stripe.Event;
 
     await handleStripeEvent(event);

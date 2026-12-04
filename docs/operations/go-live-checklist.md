@@ -234,13 +234,15 @@ Live `sk_live_…` and `pk_live_…` in Production only. Preview keeps test keys
 - `payment_intent.succeeded`
 - `payment_intent.payment_failed`
 - `charge.refunded`
+- `refund.created`
+- `refund.updated`
 - `charge.dispute.created`
 - `invoice.paid`
 - `invoice.payment_failed`
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
 
-**Endpoint 2 — "Events on your account"** → `STRIPE_WEBHOOK_SECRET`. The code handles the same ten; today nothing is billed on the platform account, so this endpoint can be created with the same list or skipped. If skipped, leave the variable unset.
+**Endpoint 2 — "Events on your account"** → `STRIPE_WEBHOOK_SECRET`. The code handles the same twelve; today nothing is billed on the platform account, so this endpoint can be created with the same list or skipped. If skipped, leave the variable unset.
 
 The old `clinic.pirs.io` endpoints: leave enabled until T-10 (`domain-move.md` §4).
 

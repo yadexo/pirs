@@ -14,7 +14,7 @@ import { reportCaught } from "@/lib/observability";
  *
  * Handled: account.updated, account.application.deauthorized,
  * payment_intent.succeeded, payment_intent.payment_failed, charge.refunded,
- * charge.dispute.created, invoice.paid, invoice.payment_failed, and
+ * refund.created, refund.updated, charge.dispute.created, invoice.paid, invoice.payment_failed, and
  * customer.subscription.updated/deleted. See lib/stripe-webhook.ts.
  */
 export async function POST(req: NextRequest) {

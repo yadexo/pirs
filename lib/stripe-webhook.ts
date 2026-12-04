@@ -18,6 +18,7 @@ import { stripe } from "@/lib/stripe-payments";
 import { reportCaught } from "@/lib/observability";
 import { settleSucceededPayment } from "@/lib/payment-settlement";
 import { LOCKED_CLAIM, lockRow } from "@/lib/row-lock";
+import { recordStripeRefund } from "@/lib/refunds";
 
 /**
  * What each Stripe event does to our records. Split out of the route so the
@@ -367,28 +368,41 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
       const refundedCents = charge.amount_refunded ?? 0;
       const fully = refundedCents >= payment.amountCents;
 
-      // A refund made in the clinic's own Stripe Dashboard has no row here yet.
-      const latest = charge.refunds?.data?.[0];
-      if (latest?.id && !(await db.refund.findFirst({ where: { providerRefundId: latest.id } }))) {
-        await db.refund.create({
-          data: {
-            paymentId: payment.id,
-            amountCents: latest.amount,
-            reason: latest.reason ?? "Refunded in Stripe",
-            status: latest.status === "succeeded" ? "SUCCEEDED" : latest.status === "failed" ? "FAILED" : "PENDING",
-            providerRefundId: latest.id,
-          } as never,
-        });
-      }
+      // The Refund rows themselves come from refund.created / refund.updated
+      // below: this event no longer carries the list of refunds.
       if (payment.orderId) {
         await db.order.updateMany({
           where: { id: payment.orderId, status: { in: ["PAID", "PARTIALLY_REFUNDED", "DISPUTED"] } },
           data: { status: fully ? "REFUNDED" : "PARTIALLY_REFUNDED" },
         });
-        // Unused items stop working; used ones are flagged, not hidden.
-        await voidItemsForOrder(payment.orderId);
+        // A full refund takes the items back: unused ones stop working, used
+        // ones are flagged, not hidden. A partial one leaves them alone — it
+        // used to void them all, so a €10 goodwill refund on five treatments
+        // cancelled all five (docs/security/review-2026-12.md, W-3).
+        if (fully) await voidItemsForOrder(payment.orderId);
         await notifyRefundProcessed(payment.orderId, refundedCents, fully);
       }
+      return;
+    }
+    /**
+     * Each refund, as Stripe has it: those made from the app and those the
+     * clinic made in its own Stripe Dashboard alike. `charge.refund.updated`
+     * is the same event under the name older API versions give it.
+     */
+    case "refund.created":
+    case "refund.updated":
+    case "charge.refund.updated": {
+      const refund = event.data.object as Stripe.Refund;
+      const pi = typeof refund.payment_intent === "string" ? refund.payment_intent : (refund.payment_intent?.id ?? null);
+      const payment = await paymentFor(pi, event);
+      if (!payment) return;
+      await recordStripeRefund(payment, {
+        id: refund.id,
+        amount: refund.amount,
+        status: refund.status,
+        reason: refund.reason,
+        metadata: refund.metadata,
+      });
       return;
     }
     case "charge.dispute.created": {

@@ -2,7 +2,8 @@ import "server-only";
 import type { TenantDb } from "@/lib/tenant-db";
 import { rawDb } from "@/lib/db";
 import { getPaymentProvider } from "@/lib/providers/payments";
-import { findDirectRefund, refundDirectCharge, stripeRefused, type RefundState } from "@/lib/stripe-payments";
+import { findDirectRefund, refundDirectCharge, refundStateOf, stripeRefused, type RefundState } from "@/lib/stripe-payments";
+import { LOCKED_CLAIM, lockRow } from "@/lib/row-lock";
 import { voidItemsForOrder } from "@/lib/redeemable";
 import { adjustAccountCredit } from "@/lib/account-credit";
 import { notifyRefundProcessed } from "@/lib/client-notifications";
@@ -13,9 +14,11 @@ import { reportCaught } from "@/lib/observability";
  *
  * The clinic took the money on its own Stripe account, so the refund happens
  * there too. Everything after the money — the order's status, the unused items
- * that stop working, the client's notification — is driven by Stripe's
- * charge.refunded webhook, which is also what catches a refund the clinic
- * makes in its own Stripe dashboard. Only when there is no webhook to wait for
+ * that stop working after a full refund, the client's notification — is
+ * driven by Stripe's charge.refunded webhook, and each refund's own row is
+ * kept in line with Stripe by refund.created / refund.updated
+ * (recordStripeRefund), which is also what records a refund the clinic makes
+ * in its own Stripe dashboard. Only when there is no webhook to wait for
  * (the mock provider, in local development) does this apply those itself.
  */
 
@@ -211,13 +214,19 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
     result = await provider.refund({ providerPaymentId: payment.providerPaymentId ?? "", amountCents, reason });
   }
 
-  const refund = await db.refund.update({
-    where: { id: claim.id },
+  // Stripe's refund.* webhook can arrive before Stripe's answer does here,
+  // and it may already have settled the row (recordStripeRefund). Only a
+  // claim still PENDING takes this answer, so a refund the webhook marked
+  // succeeded is never put back to pending.
+  const written = await db.refund.updateMany({
+    where: { id: claim.id, status: "PENDING" },
     data: { status: result.status, providerRefundId: result.providerRefundId },
-    select: { id: true },
   });
+  const status = written.count
+    ? result.status
+    : ((await db.refund.findFirst({ where: { id: claim.id }, select: { status: true } }))?.status ?? result.status);
 
-  if (result.status === "SUCCEEDED") {
+  if (status === "SUCCEEDED") {
     // Stripe's webhook owns what happens to the order, so that a refund made
     // in the clinic's own Stripe dashboard behaves identically. Without a
     // webhook there is nothing coming, so do it here instead.
@@ -226,12 +235,100 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
         where: { id: payment.orderId, status: { in: ["PAID", "PARTIALLY_REFUNDED", "DISPUTED"] } },
         data: { status: fully ? "REFUNDED" : "PARTIALLY_REFUNDED" },
       });
-      await voidItemsForOrder(payment.orderId);
+      // Only a full refund takes the items back. A partial one is often a
+      // goodwill gesture, and it used to void every unused item on the order
+      // (docs/security/review-2026-12.md, W-3); the clinic voids any it means to.
+      if (fully) await voidItemsForOrder(payment.orderId);
       await notifyRefundProcessed(payment.orderId, amountCents, fully);
     }
   }
 
-  return { ok: true, refundId: refund.id, amountCents, status: result.status, fully };
+  return { ok: true, refundId: claim.id, amountCents, status, fully };
+}
+
+/** The refund Stripe tells us about in a refund.* event — only what we use of it. */
+export interface StripeRefundEvent {
+  id: string;
+  amount: number;
+  status: string | null;
+  reason?: string | null;
+  metadata?: Record<string, string> | null;
+}
+
+/**
+ * How far along a refund is, by Stripe's own order: a pending refund can
+ * succeed or fail, and a succeeded one can still fail later (the bank sends
+ * it back). Nothing goes the other way.
+ */
+const REFUND_STAGE: Record<RefundState, number> = { PENDING: 0, SUCCEEDED: 1, FAILED: 2 };
+
+export type RecordedRefund = "created" | "updated" | "unchanged";
+
+/**
+ * Brings our record of one Stripe refund into line with Stripe, from a
+ * refund.created or refund.updated event.
+ *
+ * The refund is matched to its row by Stripe's id, then by the row id we sent
+ * as `metadata.refundId` (every refund made from the app carries one, and the
+ * row is written before Stripe is asked, so a webhook that beats Stripe's
+ * answer back still finds it). Only a refund matching neither — one the
+ * clinic made in its own Stripe Dashboard — gets a new row. Those used to be
+ * read from `charge.refunded`, whose refund list Stripe stopped sending in
+ * 2022, and one racing Stripe's answer was counted twice
+ * (docs/security/review-2026-12.md, W-2).
+ *
+ * The payment's row is locked first, so two events about one new refund,
+ * delivered at the same instant, write one row between them. Events arrive
+ * in any order, so a status only moves forward (REFUND_STAGE). The exception
+ * is a row we marked FAILED ourselves because Stripe had no such refund when
+ * asked: Stripe has it after all, so Stripe's word wins, and it is reported,
+ * because the amount it held may have been refunded again since.
+ */
+export async function recordStripeRefund(payment: { id: string; tenantId: string }, refund: StripeRefundEvent): Promise<RecordedRefund> {
+  const theirs = refundStateOf(refund.status);
+  const ourRowId = refund.metadata?.refundId;
+
+  const outcome = await rawDb.$transaction(async (tx) => {
+    await lockRow(tx, "Payment", payment.id, payment.tenantId);
+    const scope = { tenantId: payment.tenantId, paymentId: payment.id };
+    const row =
+      (await tx.refund.findFirst({ where: { ...scope, providerRefundId: refund.id } })) ??
+      (ourRowId
+        ? await tx.refund.findFirst({ where: { ...scope, id: ourRowId, OR: [{ providerRefundId: null }, { providerRefundId: refund.id }] } })
+        : null);
+
+    if (!row) {
+      await tx.refund.create({
+        data: {
+          ...scope,
+          amountCents: refund.amount,
+          reason: refund.metadata?.reason ?? refund.reason ?? "Refunded in Stripe",
+          status: theirs,
+          providerRefundId: refund.id,
+        },
+      });
+      return { result: "created" as const, revived: false };
+    }
+
+    const ours = row.status as RefundState;
+    const guessedFailed = ours === "FAILED" && !row.providerRefundId;
+    const moves = guessedFailed || REFUND_STAGE[theirs] > REFUND_STAGE[ours];
+    if (!moves && row.providerRefundId === refund.id) return { result: "unchanged" as const, revived: false };
+    await tx.refund.update({
+      where: { id: row.id },
+      data: { providerRefundId: refund.id, ...(moves ? { status: theirs } : {}) },
+    });
+    return { result: "updated" as const, revived: guessedFailed && theirs !== "FAILED" };
+  }, LOCKED_CLAIM);
+
+  if (outcome.revived) {
+    await reportCaught("A refund we had marked failed exists at Stripe; recorded from Stripe", "stripe-webhook:refund-revived", {
+      payment: payment.id,
+      refund: ourRowId ?? null,
+      providerRefund: refund.id,
+    });
+  }
+  return outcome.result;
 }
 
 /** How long a Stripe refund may stay PENDING before the cleanup asks Stripe about it. */

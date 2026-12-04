@@ -242,7 +242,7 @@ To enable Stripe:
 
    | Endpoint | Listen to | Events | Secret goes in |
    | --- | --- | --- | --- |
-   | Connected accounts | Events on connected accounts | `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`, `account.updated`, `account.application.deauthorized`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted` | `STRIPE_CONNECT_WEBHOOK_SECRET` |
+   | Connected accounts | Events on connected accounts | `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.created`, `refund.updated`, `charge.dispute.created`, `account.updated`, `account.application.deauthorized`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted` | `STRIPE_CONNECT_WEBHOOK_SECRET` |
    | Platform account | Events on your account | the platform's own billing of its clinics, when you set that up | `STRIPE_WEBHOOK_SECRET` |
 
    Clients' memberships are subscriptions on the clinics' own accounts, so `invoice.paid` and `invoice.payment_failed` belong on the **connected accounts** endpoint — that is what activates a membership and what puts one past due.
