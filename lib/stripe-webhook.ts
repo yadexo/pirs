@@ -17,6 +17,7 @@ import { adjustAccountCredit } from "@/lib/account-credit";
 import { createItemsForOrder, voidItemsForOrder } from "@/lib/redeemable";
 import { createPackagesForOrder } from "@/lib/customer-packages";
 import { refundDirectCharge, stripe } from "@/lib/stripe-payments";
+import { reportCaught } from "@/lib/observability";
 
 /**
  * What each Stripe event does to our records. Split out of the route so the
@@ -93,9 +94,13 @@ async function paymentFor(paymentIntentId: string | null | undefined, event?: St
 
   const from = event?.account;
   if (from && payment.stripeAccountId && payment.stripeAccountId !== from) {
-    console.error(
-      `[stripe-webhook] ${event!.type} (${event!.id}) came from ${from} but payment ${payment.id} was charged on ${payment.stripeAccountId}; ignored`,
-    );
+    await reportCaught("Event came from a different connected account than the payment; ignored", "stripe-webhook:account-mismatch", {
+      event: event!.id,
+      type: event!.type,
+      from,
+      payment: payment.id,
+      chargedOn: payment.stripeAccountId,
+    });
     return null;
   }
   return payment;
@@ -329,9 +334,10 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
       // guard against a forgery nobody can produce.
       const collected = intent.amount_received ?? intent.amount ?? null;
       if (collected != null && collected < payment.amountCents) {
-        console.error(
-          `[stripe-webhook] ${intent.id} collected ${collected} but ${payment.amountCents} was due on payment ${payment.id}; order left pending`,
-        );
+        await reportCaught("Collected less than was due; order left pending", "stripe-webhook:short-payment", {
+          intent: intent.id,
+          payment: payment.id,
+        });
         await rawDb.payment.updateMany({
           where: { id: payment.id },
           data: { status: "PROCESSING", failureReason: `Only ${collected} of ${payment.amountCents} was collected.` },
@@ -352,7 +358,11 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
           // credit (the client gave up, or the cleanup released it). Nothing
           // is issued for it; the money goes back. Keyed by the payment, so a
           // repeated event gets Stripe's first refund rather than a second.
-          console.error(`[stripe-webhook] ${intent.id} succeeded on failed order ${settled.orderNumber}; refunding in full`);
+          await reportCaught("Payment succeeded on an order already failed; refunding in full", "stripe-webhook:late-success", {
+            intent: intent.id,
+            payment: payment.id,
+            order: payment.orderId,
+          });
           await refundDirectCharge({
             stripeAccountId: payment.stripeAccountId!,
             paymentIntentId: intent.id,

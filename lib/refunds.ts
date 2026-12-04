@@ -5,6 +5,7 @@ import { refundDirectCharge } from "@/lib/stripe-payments";
 import { voidItemsForOrder } from "@/lib/redeemable";
 import { adjustAccountCredit } from "@/lib/account-credit";
 import { notifyRefundProcessed } from "@/lib/client-notifications";
+import { reportCaught } from "@/lib/observability";
 
 /**
  * Refunding a client, in one place.
@@ -120,7 +121,7 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
     }
     // A serialization failure means another refund of this payment won the
     // race. Nothing was written, and nothing was sent to Stripe.
-    console.error("[refund] could not claim the amount:", err instanceof Error ? err.message : err);
+    await reportCaught(err, "refund:claim", { payment: payment.id });
     return { error: "Another refund for this payment is being processed. Try again in a moment." };
   }
 
@@ -154,7 +155,7 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
         relatedOrderId: payment.order.id,
       });
     } catch (err) {
-      console.error("[refund] could not return the credit:", err instanceof Error ? err.message : err);
+      await reportCaught(err, "refund:credit", { payment: payment.id, refund: claim.id });
       await db.refund.updateMany({ where: { id: claim.id }, data: { status: "FAILED" } });
       return { error: "We couldn't return that credit. Please try again." };
     }
@@ -173,7 +174,7 @@ export async function refundPayment(db: TenantDb, input: RefundInput): Promise<{
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Stripe refused the refund.";
-      console.error("[refund] Stripe refused:", message);
+      await reportCaught(err, "refund:stripe", { payment: payment.id, refund: claim.id, account: payment.stripeAccountId });
       // The money never moved, so the claim must not keep holding the
       // remainder — otherwise a Stripe error would make the rest of the
       // payment permanently unrefundable.

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { buildErrorReport, buildSentryEnvelope, parseSentryDsn, reportError } from "@/lib/observability";
+import { buildCaughtReport, buildErrorReport, buildSentryEnvelope, parseSentryDsn, reportCaught, reportError } from "@/lib/observability";
 
 const NOW = new Date("2026-09-15T12:00:00Z");
 
@@ -123,5 +123,63 @@ describe("Sentry, with no SDK", () => {
     await expect(
       reportError(buildErrorReport(new Error("x"), { path: "/", method: "GET" }), { SENTRY_DSN: "https://abc123@o456.ingest.sentry.io/789" }),
     ).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * Failures the code catches never reach onRequestError, so the Stripe
+ * webhook, the cron jobs, refunds and checkout report them themselves
+ * (docs/security/review-2026-12.md, O-1).
+ */
+describe("caught failures", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("names where it happened and carries ids, under the same rules as an unhandled error", () => {
+    const report = buildCaughtReport(new Error("tx timeout"), "stripe-webhook", { event: "evt_123", type: "invoice.paid", attempt: 2 }, NOW);
+    expect(report).toMatchObject({
+      level: "error",
+      name: "Error",
+      message: "tx timeout",
+      method: "CAUGHT",
+      path: "stripe-webhook",
+      routeType: "caught",
+      context: { event: "evt_123", type: "invoice.paid", attempt: 2 },
+      timestamp: NOW.toISOString(),
+    });
+  });
+
+  it("drops anything in the context that is not an id: emails, long text, objects", () => {
+    const report = buildCaughtReport(new Error("x"), "refund", {
+      payment: "pay_1",
+      email: "client@example.com",
+      note: "x".repeat(200),
+      nested: { a: 1 } as never,
+      missing: undefined,
+      none: null,
+    });
+    expect(report.context).toEqual({ payment: "pay_1" });
+    expect(JSON.stringify(report)).not.toMatch(/client@example/);
+  });
+
+  it("can describe a problem that is not an exception", () => {
+    const report = buildCaughtReport("collected 900 of 1000", "stripe-webhook", { payment: "pay_1" });
+    expect(report.message).toBe("collected 900 of 1000");
+  });
+
+  it("puts the place and the context into the Sentry event", () => {
+    const target = parseSentryDsn("https://abc123@o456.ingest.sentry.io/789")!;
+    const report = buildCaughtReport(new Error("boom"), "cron:cleanup", { order: "ord_1" });
+    const event = JSON.parse(buildSentryEnvelope(report, target).split("\n")[2]!);
+    expect(event.tags).toMatchObject({ route: "cron:cleanup", routeType: "caught" });
+    expect(event.extra.context).toEqual({ order: "ord_1" });
+  });
+
+  it("logs and forwards like any report, and never throws", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
+    await expect(reportCaught(new Error("x"), "checkout", { order: "ord_1" }, { ERROR_WEBHOOK_URL: "https://alerts.example/hook" })).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0]![0])).toContain('"path":"checkout"');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

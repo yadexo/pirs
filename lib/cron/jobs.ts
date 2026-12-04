@@ -15,6 +15,7 @@ import { describeError, vercelConfig, vercelDomainsApi } from "@/lib/vercel-doma
 import { forgetClinicHosts } from "@/lib/clinic-hosts";
 import { writeAuditLog } from "@/lib/audit";
 import { logDomain } from "@/lib/signin-log";
+import { reportCaught } from "@/lib/observability";
 
 /** How long an unpaid order may hold stock and redeemed points. */
 const ABANDONED_ORDER_MS = 60 * 60 * 1000;
@@ -88,8 +89,8 @@ export const CRON_JOBS: Record<string, () => Promise<CronResult>> = {
         select: { id: true, providerPaymentId: true, stripeAccountId: true },
       });
       if (card) {
-        const outcome = await cancelDirectCharge({ stripeAccountId: card.stripeAccountId!, paymentIntentId: card.providerPaymentId! }).catch((err) => {
-          console.error(`[cron] could not cancel ${card.providerPaymentId}:`, err instanceof Error ? err.message : err);
+        const outcome = await cancelDirectCharge({ stripeAccountId: card.stripeAccountId!, paymentIntentId: card.providerPaymentId! }).catch(async (err) => {
+          await reportCaught(err, "cron:cleanup:cancel-payment", { order: order.id, intent: card.providerPaymentId, account: card.stripeAccountId });
           return "unknown" as const;
         });
         if (outcome !== "cancelled") continue;

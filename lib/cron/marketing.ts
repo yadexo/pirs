@@ -3,6 +3,7 @@ import { rawDb } from "@/lib/db";
 import { birthdayMinutes, formatWindowTime, isWithinWindow, localDayAndMonth, localYear, minutesOfDay, windowFrom } from "@/lib/marketing-window";
 import { logMarketingSkip, marketingWindowFor, sendMarketingTo, windowText } from "@/lib/marketing";
 import { sendCampaignNow } from "@/lib/campaign-send";
+import { reportCaught } from "@/lib/observability";
 
 /**
  * The scheduled half of marketing: campaigns whose time has come, and today's
@@ -93,7 +94,7 @@ async function sendDueCampaigns(now: Date): Promise<{ campaigns: number; devices
     } catch (err) {
       // Put it back so the next run tries again rather than losing it.
       await rawDb.notificationCampaign.updateMany({ where: { id: campaign.id, status: "SENDING" }, data: { status: "SCHEDULED" } });
-      console.error(`[cron:marketing] campaign ${campaign.id} failed:`, err instanceof Error ? err.message : err);
+      await reportCaught(err, "cron:marketing:campaign", { campaign: campaign.id, clinic: campaign.tenantId });
     }
   }
 

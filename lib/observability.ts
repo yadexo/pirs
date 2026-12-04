@@ -59,6 +59,60 @@ export function buildErrorReport(error: unknown, request: RequestInfo, context: 
   };
 }
 
+/** Ids that say which record a caught failure was about. Never names, emails or free text. */
+export type CaughtContext = Record<string, string | number | boolean | null | undefined>;
+
+export interface CaughtReport extends ErrorReport {
+  context?: Record<string, string | number | boolean>;
+}
+
+/** Longer than any id this app stores (cuid, Stripe's evt_/pi_/re_/acct_). */
+const MAX_CONTEXT_VALUE = 80;
+
+/**
+ * Keeps the context values that can be ids and drops everything else. The
+ * caller is meant to pass ids only; this is what holds if one forgets.
+ */
+function idsOnly(context: CaughtContext): Record<string, string | number | boolean> {
+  const kept: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(context)) {
+    if (typeof value === "number" || typeof value === "boolean") kept[key] = value;
+    else if (typeof value === "string" && value.length <= MAX_CONTEXT_VALUE && !value.includes("@") && !/\s/.test(value)) kept[key] = value;
+  }
+  return kept;
+}
+
+/**
+ * A failure the code caught and handled, reported anyway.
+ *
+ * onRequestError only hears about errors nobody caught. The Stripe webhook,
+ * the cron jobs, refunds and checkout all catch theirs, answer with a status,
+ * and used to leave nothing but a log line nobody is alerted to — so a
+ * webhook failing on every delivery went unnoticed until a client asked
+ * where their order was (docs/security/review-2026-12.md, O-1). `where`
+ * names the place ("stripe-webhook", "cron:cleanup"); the context carries ids.
+ */
+export function buildCaughtReport(error: unknown, where: string, context: CaughtContext = {}, now = new Date()): CaughtReport {
+  const report: CaughtReport = buildErrorReport(error, { path: where, method: "CAUGHT" }, { routeType: "caught" }, now);
+  const ids = idsOnly(context);
+  if (Object.keys(ids).length > 0) report.context = ids;
+  return report;
+}
+
+/** Reports a caught failure: one log line, plus Sentry and the webhook when configured. Never throws. */
+export async function reportCaught(
+  error: unknown,
+  where: string,
+  context: CaughtContext = {},
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  try {
+    await reportError(buildCaughtReport(error, where, context), env);
+  } catch {
+    // Reporting a failure must never become a second one.
+  }
+}
+
 export async function reportError(report: ErrorReport, env: Record<string, string | undefined> = process.env): Promise<void> {
   console.error(JSON.stringify(report));
 
@@ -128,7 +182,7 @@ export function buildSentryEnvelope(report: ErrorReport, target: SentryTarget): 
     level: report.level,
     environment: report.environment,
     message: { formatted: `${report.name}: ${report.message}` },
-    extra: { stack: report.stack, digest: report.digest },
+    extra: { stack: report.stack, digest: report.digest, ...((report as CaughtReport).context ? { context: (report as CaughtReport).context } : {}) },
     tags: { route: report.routePath ?? report.path, routeType: report.routeType, method: report.method },
   };
   return [JSON.stringify(header), JSON.stringify(item), JSON.stringify(event)].join("\n");

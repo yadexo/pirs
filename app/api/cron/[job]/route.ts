@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { CRON_JOBS } from "@/lib/cron/jobs";
+import { reportCaught } from "@/lib/observability";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ job: str
     const result = await run();
     return NextResponse.json({ job, ok: true, ms: Date.now() - startedAt, result });
   } catch (err) {
-    console.error(`[cron] ${job} failed`, err);
+    await reportCaught(err, `cron:${job}`);
     return NextResponse.json({ job, ok: false, error: "Job failed; see server logs." }, { status: 500 });
   }
 }

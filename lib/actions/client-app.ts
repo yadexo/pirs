@@ -49,6 +49,7 @@ import { senderFor } from "@/lib/emails/sender";
 import { logEmailSend } from "@/lib/emails/send-log";
 import { getEmailProvider } from "@/lib/providers/notifications";
 import { clientError, clientErrorText, type ClientErrorKey } from "@/lib/client-errors";
+import { reportCaught } from "@/lib/observability";
 
 /** Why sessions can not be given, in the client's words. */
 const GIVE_REFUSAL: Record<Extract<TransferRefusal, { ok: false }>["reason"], ClientErrorKey> = {
@@ -282,7 +283,7 @@ export async function clientBookAction(
           },
         };
       } catch (err) {
-        console.error("[booking] could not start the deposit payment:", err instanceof Error ? err.message : err);
+        await reportCaught(err, "checkout:deposit", { order: order.id });
         await releaseFailedOrder(db, order.id, "the deposit could not be started");
         return clientError(user.id, "depositStartFailed");
       }
@@ -598,7 +599,7 @@ export async function clientCheckoutAction(
   // cart and the database constraint both stand in front of this; it is here
   // because being wrong about that would cost a clinic real money.
   if (!items.every(chargeableLine)) {
-    console.error(`[checkout] refused basket ${basket.id}: a line has a quantity or price the till cannot charge`);
+    await reportCaught("Refused a basket with a line the till cannot charge", "checkout:invalid-basket", { basket: basket.id });
     return clientError(user.id, "cartInvalid");
   }
 
@@ -848,7 +849,7 @@ export async function clientCheckoutAction(
         payment: { clientSecret: charge.clientSecret, publishableKey: charge.publishableKey, stripeAccountId: charge.stripeAccountId },
       };
     } catch (err) {
-      console.error("[checkout] could not start the payment:", err instanceof Error ? err.message : err);
+      await reportCaught(err, "checkout:payment", { order: order.id });
       return abandon(await clientErrorText(user.id, "paymentStartFailed"));
     }
   }
@@ -1397,7 +1398,7 @@ export async function clientJoinPlanAction(slug: string, planId: string): Promis
         firstPaymentCents: plan.priceCents,
       };
     } catch (err) {
-      console.error("[membership] could not start the subscription:", err instanceof Error ? err.message : err);
+      await reportCaught(err, "membership:start", { plan: planId, client: user.customerProfileId });
       // Nothing was charged, so leave nothing behind that looks like a
       // membership: the slot has to be free for them to try again.
       await db.customerMembership.updateMany({ where: { id: membership.id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
@@ -1476,7 +1477,7 @@ export async function clientCancelPlanAction(slug: string): Promise<{ error: str
       try {
         await cancelMembershipSubscription(clinic.stripeAccountId, membership.stripeSubscriptionId);
       } catch (err) {
-        console.error("[membership] Stripe refused the cancellation:", err instanceof Error ? err.message : err);
+        await reportCaught(err, "membership:cancel", { membership: membership.id });
         return clientError(user.id, "cancelProviderFailed");
       }
     } else {
@@ -1773,7 +1774,7 @@ export async function clientDeleteAccountAction(slug: string, confirmation: stri
           await getPaymentProvider().cancelSubscription(m.stripeSubscriptionId);
         }
       } catch (err) {
-        console.error("[account-closure] the membership could not be cancelled; the account stays open:", err instanceof Error ? err.message : err);
+        await reportCaught(err, "account-closure:membership", { membership: m.id });
         return clientError(user.id, "deleteMembershipFailed");
       }
     }

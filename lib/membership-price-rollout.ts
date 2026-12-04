@@ -7,6 +7,7 @@ import { MEMBERSHIP_HOLDS_SLOT } from "@/lib/membership-status";
 import { ensureStripePrice, switchSubscriptionPrice } from "@/lib/memberships-billing";
 import { notifyPriceChange } from "@/lib/client-notifications";
 import { clinicZone } from "@/lib/clinic-zone";
+import { reportCaught } from "@/lib/observability";
 
 /**
  * Moving a clinic's existing members onto a new price.
@@ -69,8 +70,8 @@ export async function rolloutPlanPrice(params: {
       { id: clinic.id, stripeAccountId: clinic.stripeAccountId, membershipFeePercent: clinic.membershipFeePercent },
       plan,
       currency,
-    ).catch((err) => {
-      console.error("[price-rollout] could not make the new price at Stripe:", err instanceof Error ? err.message : err);
+    ).catch(async (err) => {
+      await reportCaught(err, "price-rollout:stripe-price", { plan: plan.id, clinic: clinic.id });
       return null;
     });
   }
@@ -123,7 +124,7 @@ export async function rolloutPlanPrice(params: {
       result.notified += 1;
     } catch (err) {
       // One member's failure must not strand the rest half-moved.
-      console.error(`[price-rollout] membership ${member.id} not moved:`, err instanceof Error ? err.message : err);
+      await reportCaught(err, "price-rollout:member", { membership: member.id, plan: plan.id });
       result.failed += 1;
     }
   }
@@ -182,7 +183,7 @@ export async function applyDuePriceChanges(now = new Date()): Promise<{ applied:
     } catch (err) {
       // Put it back so the next run tries again rather than losing it.
       await rawDb.membershipPriceChange.updateMany({ where: { id: change.id }, data: { appliedAt: null } }).catch(() => undefined);
-      console.error(`[price-rollout] deferred change ${change.id} failed:`, err instanceof Error ? err.message : err);
+      await reportCaught(err, "price-rollout:deferred", { change: change.id });
       failed += 1;
     }
   }

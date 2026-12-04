@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { alreadyProcessed, forgetProcessed, handleStripeEvent, markProcessed } from "@/lib/stripe-webhook";
 import { verifyWithAnySecret, webhookSecrets } from "@/lib/stripe-webhook-secrets";
+import { reportCaught } from "@/lib/observability";
 
 /**
  * Stripe webhook receiver, for two endpoints at one URL: one registered in
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     // Tell Stripe to retry rather than swallowing a half-applied change.
     await forgetProcessed(event.id);
-    console.error(`[stripe-webhook] ${event.type} (${event.id}) failed:`, err instanceof Error ? err.message : err);
+    await reportCaught(err, "stripe-webhook", { event: event.id, type: event.type, account: event.account ?? null });
     return NextResponse.json({ error: "Could not process this event." }, { status: 500 });
   }
 
