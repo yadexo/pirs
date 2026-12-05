@@ -222,6 +222,26 @@ describe("clinic settings", () => {
       expect(await S.saveBookingSettingsAction(clinic, fd({ bookingMode: "EXTERNAL", externalBookingUrl: "https://book.example/riverside", appointmentCancellationHours: "48", appointmentReminderHours: "2" }))).toMatchObject({ ok: true });
       expect(await rawDb.tenantSettings.findUniqueOrThrow({ where: { tenantId: clinic } })).toMatchObject({ bookingMode: "EXTERNAL", appointmentCancellationHours: 48 });
     });
+
+    it("stores a fixed deposit typed as euros, with a dot or a comma", async () => {
+      asStaff();
+      const booking = (bookingDeposit: string) =>
+        S.saveBookingSettingsAction(clinic, fd({ bookingMode: "IN_APP", appointmentCancellationHours: "24", appointmentReminderHours: "24", bookingDeposit }));
+      const deposit = async () => (await rawDb.tenantSettings.findUniqueOrThrow({ where: { tenantId: clinic } })).bookingDepositFixedCents;
+
+      expect(await booking("25")).toMatchObject({ ok: true });
+      expect(await deposit()).toBe(2_500);
+      expect(await booking("25.50")).toMatchObject({ ok: true });
+      expect(await deposit()).toBe(2_550);
+      expect(await booking("12,5")).toMatchObject({ ok: true });
+      expect(await deposit()).toBe(1_250);
+
+      // Not amounts: nothing is stored.
+      for (const bad of ["d", "25.505", "-5", "abc", "1x5"]) {
+        expect(errorsOf(await booking(bad)).bookingDepositFixedCents, bad).toBeDefined();
+      }
+      expect(await deposit()).toBe(1_250);
+    });
   });
 
   describe("app icon upload", () => {

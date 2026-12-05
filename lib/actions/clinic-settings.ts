@@ -49,7 +49,7 @@ const moneyCents = (label: string) =>
     (v) => (v === undefined || v === "" ? undefined : String(v).replace(",", ".").trim()),
     z
       .string({ error: `Enter ${label}` })
-      .regex(/^d{1,7}(.d{1,2})?$/, "Enter an amount like 25 or 25.50")
+      .regex(/^\d{1,7}(\.\d{1,2})?$/,"Enter an amount like 25 or 25.50")
       .transform((n) => Math.round(Number(n) * 100)),
   );
 const httpsUrl = z
