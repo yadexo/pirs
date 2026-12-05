@@ -66,6 +66,9 @@ type FetchLike = (url: string, init: { method: string; headers: Record<string, s
 
 const BASE = "https://api.vercel.com";
 
+/** How long one Vercel API call may take. */
+export const VERCEL_API_TIMEOUT_MS = 10_000;
+
 interface VercelDomainResponse {
   name?: string;
   verified?: boolean;
@@ -86,6 +89,9 @@ export function vercelDomainsApi(config: VercelConfig, fetchImpl: FetchLike = fe
       method,
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      // A Vercel API that hangs used to hold the domains job and the clinic's
+      // "Check now" until the function was killed (docs/security/review-2026-12.md, F-2).
+      signal: AbortSignal.timeout(VERCEL_API_TIMEOUT_MS),
     } as never);
     const text = await response.text();
     let json: Record<string, unknown> = {};

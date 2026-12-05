@@ -330,6 +330,19 @@ describe("joining a membership plan", () => {
     expect(membership.creditBalanceCents).toBe(1_000); // the first period's, not a second
   });
 
+  it("leaves a cancelled membership cancelled when a last invoice fails", async () => {
+    const { subId } = await join();
+    await handleStripeEvent(invoicePaid(subId, { amountPaid: 4_900, id: "in_paid_then_cancel" }));
+    await clientCancelPlanAction(SLUG);
+
+    // Stripe can still try a final invoice after the cancel (F-3).
+    await handleStripeEvent(invoiceFailed(subId, 4_900, "after-cancel"));
+
+    const membership = await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } });
+    expect(membership).toMatchObject({ status: "CANCELLED", failedAttempts: 0, pastDueSince: null });
+    expect(await rawDb.membershipBillingEvent.count({ where: { customerMembershipId: membership.id, type: "FAILED_PAYMENT" } })).toBe(0);
+  });
+
   it("refuses to join at a clinic that can't take payments", async () => {
     await rawDb.tenant.update({ where: { id: clinic }, data: { stripeChargesEnabled: false, stripeStatus: "PENDING_VERIFICATION" } });
     try {

@@ -89,25 +89,35 @@ describe("transactional email templates", () => {
 });
 
 describe("senderFor", () => {
-  it("builds 'Clinic Name <address>' from a bare EMAIL_FROM address", () => {
+  it('builds "Clinic Name" <address> from a bare EMAIL_FROM address', () => {
     const prev = process.env.EMAIL_FROM;
     process.env.EMAIL_FROM = "notifications@example.com";
-    expect(senderFor("Riverside Wellness Clinic")).toBe("Riverside Wellness Clinic <notifications@example.com>");
+    expect(senderFor("Riverside Wellness Clinic")).toBe('"Riverside Wellness Clinic" <notifications@example.com>');
     process.env.EMAIL_FROM = prev;
   });
 
   it("keeps the address but replaces the display name when EMAIL_FROM already has one", () => {
     const prev = process.env.EMAIL_FROM;
     process.env.EMAIL_FROM = "Old Name <notifications@example.com>";
-    expect(senderFor("Riverside Wellness Clinic")).toBe("Riverside Wellness Clinic <notifications@example.com>");
+    expect(senderFor("Riverside Wellness Clinic")).toBe('"Riverside Wellness Clinic" <notifications@example.com>');
     process.env.EMAIL_FROM = prev;
   });
 
   it("strips characters that would break the header, and never sends an empty name", () => {
     const prev = process.env.EMAIL_FROM;
     process.env.EMAIL_FROM = "notifications@example.com";
-    expect(senderFor('Weird "Clinic" <Name>')).toBe("Weird Clinic Name <notifications@example.com>");
-    expect(senderFor("")).toBe("Notifications <notifications@example.com>");
+    expect(senderFor('Weird "Clinic" <Name>')).toBe('"Weird Clinic Name" <notifications@example.com>');
+    expect(senderFor("")).toBe('"Notifications" <notifications@example.com>');
+    process.env.EMAIL_FROM = prev;
+  });
+
+  // docs/security/review-2026-12.md, F-6.
+  it("quotes the name, so a comma in it can't read as a second address, and drops line breaks and backslashes", () => {
+    const prev = process.env.EMAIL_FROM;
+    process.env.EMAIL_FROM = "notifications@example.com";
+    expect(senderFor("Smith, Jones & Co")).toBe('"Smith, Jones & Co" <notifications@example.com>');
+    expect(senderFor("Evil\r\nBcc: x@y.z")).toBe('"Evil Bcc: x@y.z" <notifications@example.com>');
+    expect(senderFor("Back\\slash")).toBe('"Backslash" <notifications@example.com>');
     process.env.EMAIL_FROM = prev;
   });
 

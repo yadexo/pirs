@@ -33,6 +33,24 @@ describe("error reporting", () => {
     );
   });
 
+  // docs/security/review-2026-12.md, O-2.
+  it("sends a Prisma error's name, code and frames, never its message, which can print the failed query's arguments", () => {
+    const query = 'Invalid `prisma.customerProfile.create()` invocation:\n{ data: { firstName: "Cara", email: "cara@example.com", notes: "allergic to latex" } }';
+    const validation = Object.assign(new Error(query), { name: "PrismaClientValidationError" });
+    validation.stack = `PrismaClientValidationError: ${query}\n    at create (lib/clients.ts:10:5)\n    at run (lib/actions/clients.ts:42:9)`;
+    const known = Object.assign(new Error(`${query}\nUnique constraint failed on the fields: (\`email\`)`), { name: "PrismaClientKnownRequestError", code: "P2002" });
+
+    const a = buildCaughtReport(validation, "clients:create");
+    expect(a).toMatchObject({ name: "PrismaClientValidationError", message: "PrismaClientValidationError" });
+    expect(a.stack).toBe("PrismaClientValidationError\n    at create (lib/clients.ts:10:5)\n    at run (lib/actions/clients.ts:42:9)");
+    const b = buildErrorReport(known, { path: "/", method: "POST" });
+    expect(b.message).toBe("PrismaClientKnownRequestError P2002");
+    expect(JSON.stringify([a, b])).not.toMatch(/Cara|cara@example|latex/);
+
+    // Anything else keeps its message.
+    expect(buildErrorReport(new Error("Stripe refused"), { path: "/", method: "GET" }).message).toBe("Stripe refused");
+  });
+
   it("handles thrown non-Error values", () => {
     expect(buildErrorReport("plain string", { path: "/", method: "GET" }).message).toBe("plain string");
   });

@@ -149,7 +149,18 @@ boxes refer to them by id.
 - [ ] **O-10** `vercel.json` pins `lhr1`; Neon is `eu-west-2`. Fine, but note it for
       any future region move: they must stay together.
 - [ ] **S-12** Security review D-1: `sharp`, `zod`, `prisma` upgrades (`npm audit`
-      still reports 8 high, none critical).
+      still reports 8 high, none critical). On 5 December: 9 high, including
+      `next` (via postcss), `nanoid` and `qs`. CI runs the audit on every push
+      but doesn't fail on it yet (`.github/workflows/ci.yml`); make it blocking
+      once these are done.
+- [ ] **S-13** Sign-in runs on `next-auth` `5.0.0-beta.32` (review-2026-12 E-2). A
+      beta gets no security backports. Turn on GitHub's Dependabot alerts
+      (repo Settings → Code security) so an advisory for it reaches you, and
+      move to v5 stable when it ships.
+- [ ] **S-14** The sign-in and IP rate limits trust the first `X-Forwarded-For`
+      address, which only Vercel guarantees (review-2026-12 S-1). Before
+      running anywhere else, or putting a CDN in front of Vercel, change
+      `lib/request-ip.ts` and `ipFromRequest` in `lib/auth-credentials.ts`.
 - [ ] **L-7** Client data export (there is none — F-5) and a documented erasure
       procedure per clinic. Needed before the first subject-access request, not before go-live.
 - [ ] **L-8** Decide whether uploads (logos, product photos — never client data) need

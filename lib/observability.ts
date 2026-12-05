@@ -41,13 +41,28 @@ interface RequestContext {
   routeType?: string;
 }
 
+/**
+ * A Prisma error's message can print the whole failed query, arguments
+ * included — a client's name, email or note — so for those only the name,
+ * the code and where it was thrown are sent: the message is dropped, from the
+ * stack's first lines too (docs/security/review-2026-12.md, O-2).
+ */
+function withoutQueryData(err: Error): { message: string; stack: string | undefined } {
+  if (!err.name.startsWith("PrismaClient")) return { message: err.message, stack: err.stack };
+  const code = (err as Error & { code?: unknown }).code;
+  const message = typeof code === "string" ? `${err.name} ${code}` : err.name;
+  const frames = err.stack?.split("\n").filter((line) => /^\s+at /.test(line)) ?? [];
+  return { message, stack: frames.length ? [message, ...frames].join("\n") : undefined };
+}
+
 export function buildErrorReport(error: unknown, request: RequestInfo, context: RequestContext = {}, now = new Date()): ErrorReport {
   const err = error instanceof Error ? error : new Error(String(error));
+  const { message, stack } = withoutQueryData(err);
   return {
     level: "error",
-    message: err.message,
+    message,
     name: err.name,
-    stack: err.stack,
+    stack,
     digest: (err as Error & { digest?: string }).digest,
     method: request.method,
     // The query string can carry tokens and search terms; drop it.

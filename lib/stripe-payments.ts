@@ -162,9 +162,16 @@ export async function cancelDirectCharge(params: {
 export async function retrieveDirectCharge(params: {
   stripeAccountId: string;
   paymentIntentId: string;
-}): Promise<{ id: string; status: string; amount: number; amount_received: number; payment_method_types: string[] }> {
+}): Promise<{ id: string; status: string; amount: number; amount_received: number; currency: string; payment_method_types: string[] }> {
   const intent = await stripe().paymentIntents.retrieve(params.paymentIntentId, {}, { stripeAccount: params.stripeAccountId });
-  return { id: intent.id, status: intent.status, amount: intent.amount, amount_received: intent.amount_received, payment_method_types: intent.payment_method_types };
+  return {
+    id: intent.id,
+    status: intent.status,
+    amount: intent.amount,
+    amount_received: intent.amount_received,
+    currency: intent.currency,
+    payment_method_types: intent.payment_method_types,
+  };
 }
 
 /**

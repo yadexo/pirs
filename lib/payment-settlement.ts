@@ -14,6 +14,7 @@ export interface SucceededIntent {
   id: string;
   amount?: number | null;
   amount_received?: number | null;
+  currency?: string | null;
   payment_method_types?: string[] | null;
 }
 
@@ -38,6 +39,21 @@ export type Settlement = "completed" | "short" | "refunded-late" | "no-order";
  * and the late refund are each keyed so a repeat adds nothing.
  */
 export async function settleSucceededPayment(payment: Payment, intent: SucceededIntent, by: SettledBy): Promise<Settlement> {
+  // The amount means nothing in the wrong currency: 50 of something else is
+  // not 50 euros. Only this server creates intents, so this is defence in
+  // depth, handled the same way (docs/security/review-2026-12.md, F-4).
+  if (intent.currency && intent.currency.toLowerCase() !== payment.currency.toLowerCase()) {
+    await reportCaught("Collected in a different currency than was due; order left pending", `${by}:wrong-currency`, {
+      intent: intent.id,
+      payment: payment.id,
+    });
+    await rawDb.payment.updateMany({
+      where: { id: payment.id },
+      data: { status: "PROCESSING", failureReason: `Collected in ${intent.currency.toUpperCase()}, but ${payment.currency.toUpperCase()} was due.` },
+    });
+    return "short";
+  }
+
   // What was actually collected, against what the order was priced at by
   // this server. These are direct charges on the clinic's own account, so
   // the clinic can capture less than was asked for in its own dashboard;

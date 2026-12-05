@@ -294,6 +294,14 @@ async function recordMembershipFailure(subscriptionId: string, invoice: Stripe.I
     include: { membershipPlan: { select: { name: true } } },
   });
   if (!membership) return;
+  // A membership that is over stays over, as in activateMembershipPeriod: a
+  // final invoice failing after a cancellation used to bring it back as
+  // PAST_DUE, and the cleanup then suspended a membership that had already
+  // ended (docs/security/review-2026-12.md, F-3).
+  if (membership.status === "CANCELLED" || membership.status === "EXPIRED") {
+    console.info(`[stripe-webhook] failed invoice for ${subscriptionId} ignored: membership ${membership.id} is ${membership.status}`);
+    return;
+  }
 
   // Events arrive in any order. A failure for an invoice that has since been
   // paid — its retry went through, and invoice.paid got here first — is

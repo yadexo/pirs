@@ -324,4 +324,25 @@ describe("client payments on the clinic's Stripe account", () => {
     expect(await rawDb.refund.findFirstOrThrow({ where: { providerRefundId: "re_dash_1" } })).toMatchObject({ status: "SUCCEEDED" });
     expect(await rawDb.order.findFirstOrThrow({ where: { id: payment.orderId! } })).toMatchObject({ status: "PARTIALLY_REFUNDED" });
   });
+
+  it("leaves the order pending when the money came in another currency", async () => {
+    await addToCart();
+    const res = await clientApp.clientCheckoutAction(`pay-${stamp}`, null);
+    if (!("payment" in res)) throw new Error("expected a payment handoff");
+    const order = await rawDb.order.findFirstOrThrow({ where: { orderNumber: res.orderNumber } });
+    const payment = await rawDb.payment.findFirstOrThrow({ where: { orderId: order.id } });
+
+    // The full amount, but in dollars on a euro order (F-4).
+    await handleStripeEvent({
+      ...(succeeded(payment.providerPaymentId!, payment.amountCents) as unknown as Record<string, unknown>),
+      data: { object: { id: payment.providerPaymentId, payment_method_types: ["card"], amount_received: payment.amountCents, currency: "usd" } },
+    } as unknown as Stripe.Event);
+
+    expect(await rawDb.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ status: "PENDING" });
+    expect(await rawDb.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({
+      status: "PROCESSING",
+      failureReason: "Collected in USD, but EUR was due.",
+    });
+    expect(await rawDb.redeemableItem.count({ where: { orderId: order.id } })).toBe(0);
+  });
 });

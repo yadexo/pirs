@@ -5,6 +5,7 @@ import { LAST_CLINIC_COOKIE, slugFromAppPath } from "@/lib/clinic-link";
 import { legacyRedirectUrl } from "@/lib/legacy-domain";
 import { CLINIC_HOST_HEADER, ROOT_DOMAIN, clientAppPath, clinicDomainRoute, isClientHost, loginForHost, loginRedirectForHost, normaliseHost, shortClientAppPath } from "@/lib/portal-hosts";
 import { applySecurityHeaders } from "@/lib/security-headers";
+import { appUrl } from "@/lib/app-url";
 
 const { auth } = NextAuth(authConfig);
 
@@ -86,11 +87,15 @@ const CLINIC_HOSTS_PATH = "/api/internal/clinic-hosts";
 
 let hostMap: { hosts: Record<string, string>; freshUntil: number } | null = null;
 
-async function clinicSlugForHost(req: NextRequest, host: string): Promise<string | null> {
+async function clinicSlugForHost(host: string): Promise<string | null> {
   const now = Date.now();
   if (!hostMap || now >= hostMap.freshUntil) {
     try {
-      const response = await fetch(new URL(CLINIC_HOSTS_PATH, req.nextUrl.origin), { cache: "no-store" });
+      // Asked of this deployment's own address (APP_URL), never of the
+      // request's: the Host header is the caller's to choose, and off Vercel
+      // a request naming a server of its own could replace every clinic's
+      // domain map for a minute (docs/security/review-2026-12.md, F-1).
+      const response = await fetch(new URL(CLINIC_HOSTS_PATH, appUrl()), { cache: "no-store" });
       if (!response.ok) throw new Error(`host map responded ${response.status}`);
       const body = (await response.json()) as { hosts?: Record<string, string> };
       hostMap = { hosts: body.hosts ?? {}, freshUntil: now + CLINIC_HOSTS_TTL_MS };
@@ -153,7 +158,7 @@ async function route(req: NextAuthRequest, nonce: string): Promise<NextResponse>
   // which would be a request calling itself.
   const normalisedHost = normaliseHost(host);
   if (pathname !== CLINIC_HOSTS_PATH && !isKnownPlatformHost(normalisedHost)) {
-    const slug = await clinicSlugForHost(req, normalisedHost);
+    const slug = await clinicSlugForHost(normalisedHost);
     if (slug) {
       // An /app/<slug> link still works but sits outside the installed app's
       // scope, so it goes to the short address — the same reasoning as the

@@ -74,7 +74,11 @@ class InvalidTwoFactorCodeSignIn extends CredentialsSignin {
   }
 }
 
-/** The caller's address from the request NextAuth hands the authorize callback. */
+/**
+ * The caller's address from the request NextAuth hands the authorize callback.
+ * Correct on Vercel only, which overwrites X-Forwarded-For; see clientIp in
+ * lib/request-ip.ts before running anywhere else (docs/security/review-2026-12.md, S-1).
+ */
 export function ipFromRequest(req: Request | undefined): string {
   if (!req) return "unknown";
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";

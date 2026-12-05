@@ -134,3 +134,18 @@ describe("what an administrator is shown", () => {
     }
   });
 });
+
+// docs/security/review-2026-12.md, F-2: a Vercel API that hung held the domains job until the function was killed.
+describe("a Vercel API that doesn't answer", () => {
+  it("gives every call ten seconds", async () => {
+    const { VERCEL_API_TIMEOUT_MS } = await import("@/lib/vercel-domains");
+    let signal: AbortSignal | undefined;
+    const impl = (async (_url: string, init: { signal?: AbortSignal }) => {
+      signal = init.signal;
+      return new Response(JSON.stringify({ name: "app.clinicname.nl", verified: true }), { status: 200 });
+    }) as never;
+    await vercelDomainsApi(config, impl).add("app.clinicname.nl");
+    expect(VERCEL_API_TIMEOUT_MS).toBe(10_000);
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+});
