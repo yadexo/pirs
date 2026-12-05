@@ -111,4 +111,18 @@ describe("push logging", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toBe("[web-push] nothing sent: VAPID_PRIVATE_KEY not set");
   });
+
+  // docs/security/review-2026-12.md, J-2: a push service that never answered held a whole campaign.
+  it("gives a push service ten seconds, and counts a device that took longer as failed", async () => {
+    const { PUSH_TIMEOUT_MS } = await import("@/lib/web-push");
+    const send = vi.spyOn(webpush, "sendNotification").mockRejectedValue(new Error("Socket timeout"));
+    rows.list = [sub("slow")];
+    let outcome: Awaited<ReturnType<typeof sendToClient>> | undefined;
+    await logged(async () => {
+      outcome = await sendToClient("user-1", { title: "T", body: "B" });
+    });
+    expect(PUSH_TIMEOUT_MS).toBe(10_000);
+    expect(send.mock.calls[0]![2]).toMatchObject({ timeout: 10_000 });
+    expect(outcome).toEqual({ sent: 0, removed: 0, failed: 1 });
+  });
 });

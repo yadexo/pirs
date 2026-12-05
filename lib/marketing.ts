@@ -207,7 +207,11 @@ export async function marketingAudience(tenantId: string, customerProfileId?: st
       user: { status: "ACTIVE", pushSubscriptions: { some: {} } },
     },
     select: { id: true, userId: true, marketingConsent: true },
-    take: 5000,
+    // Everyone, in a fixed order. There was a cap of 5,000 here that nothing
+    // reported, so clients past it never heard anything; a campaign now sends
+    // in batches and resumes where it stopped (lib/campaign-send.ts), so it
+    // is not needed (docs/security/review-2026-12.md, J-2).
+    orderBy: { id: "asc" },
   });
   return profiles.map((p) => ({ customerProfileId: p.id, userId: p.userId, marketingConsent: p.marketingConsent }));
 }
@@ -263,29 +267,105 @@ export interface CampaignSendResult {
   skipped: Record<MarketingSkip, number>;
 }
 
-/** Sends one message to a whole audience, counting what happened to each. */
+/** How many clients are sent to at once. */
+export const SEND_BATCH = 25;
+
+export interface CampaignRun {
+  /** Epoch ms after which no new batch is started. Unset: the whole audience. */
+  stopAt?: number;
+  /** Called with each batch's own counts once the batch is done. */
+  onBatch?: (batch: CampaignSendResult) => Promise<void>;
+  /** For the tests. */
+  batchSize?: number;
+}
+
+const noSkips = (): Record<MarketingSkip, number> => ({ "no-consent": 0, "quiet-hours": 0, "already-today": 0, "no-devices": 0 });
+
+/**
+ * Sends one message to a whole audience, counting what happened to each.
+ *
+ * In batches of SEND_BATCH clients sent to at once. They went one at a time,
+ * so a campaign to a few thousand did not fit in one function run
+ * (docs/security/review-2026-12.md, J-2). With `run.stopAt` no batch starts
+ * after that time, and `finished` says whether everyone was reached; the
+ * caller resumes the rest later.
+ *
+ * In a campaign, a client left out for a reason that will still hold — no
+ * consent, the day's limit, no device — gets a delivery row marked FAILED
+ * with the reason, as one who was sent it gets a SENT one. A resumed send
+ * passes over everyone with a row, so nobody gets it twice and nobody is
+ * counted twice. The hours are not such a reason: a client left out for them
+ * gets no row and is tried again.
+ */
 export async function sendMarketingCampaign(
   tenantId: string,
   targets: MarketingTarget[],
   options: SendOptions,
-): Promise<CampaignSendResult> {
-  const skipped: Record<MarketingSkip, number> = { "no-consent": 0, "quiet-hours": 0, "already-today": 0, "no-devices": 0 };
+  run: CampaignRun = {},
+): Promise<CampaignSendResult & { finished: boolean }> {
+  const skipped = noSkips();
   let devices = 0;
   let clients = 0;
+  const size = run.batchSize ?? SEND_BATCH;
 
   // Read once for the whole audience rather than per client.
   const rules = await marketingRulesFor(tenantId);
 
-  for (const target of targets) {
-    const outcome = await sendMarketingTo(target, { ...options, tenantId, window: rules.window, dailyLimit: rules.dailyLimit });
-    if (outcome.skipped) skipped[outcome.skipped] += 1;
-    else {
-      devices += outcome.sent;
-      clients += 1;
+  for (let i = 0; i < targets.length; i += size) {
+    if (run.stopAt !== undefined && Date.now() >= run.stopAt) return { devices, clients, skipped, finished: false };
+
+    const batch = targets.slice(i, i + size);
+    // Settled, not all-or-nothing: if one client's send throws, the others in
+    // the batch were still sent, and are still counted and recorded below
+    // before the error goes up.
+    const outcomes = await Promise.allSettled(
+      batch.map((target) => sendMarketingTo(target, { ...options, tenantId, window: rules.window, dailyLimit: rules.dailyLimit })),
+    );
+
+    const counts: CampaignSendResult = { devices: 0, clients: 0, skipped: noSkips() };
+    const settled: { customerProfileId: string; reason: MarketingSkip }[] = [];
+    let failure: unknown = null;
+    outcomes.forEach((result, n) => {
+      if (result.status === "rejected") {
+        failure ??= result.reason;
+        return;
+      }
+      const outcome = result.value;
+      if (outcome.skipped) {
+        counts.skipped[outcome.skipped] += 1;
+        if (outcome.skipped !== "quiet-hours") settled.push({ customerProfileId: batch[n]!.customerProfileId, reason: outcome.skipped });
+      } else {
+        counts.devices += outcome.sent;
+        counts.clients += 1;
+      }
+    });
+    if (options.campaignId && settled.length) {
+      await rawDb.notificationDelivery.createMany({
+        data: settled.map((s) => ({
+          tenantId,
+          campaignId: options.campaignId!,
+          customerProfileId: s.customerProfileId,
+          channel: "PUSH" as const,
+          status: "FAILED" as const,
+          error: `not sent: ${s.reason}`,
+        })),
+      });
     }
+
+    devices += counts.devices;
+    clients += counts.clients;
+    for (const reason of Object.keys(skipped) as MarketingSkip[]) skipped[reason] += counts.skipped[reason];
+    if (run.onBatch) await run.onBatch(counts);
+    if (failure) throw failure;
   }
 
-  return { devices, clients, skipped };
+  return { devices, clients, skipped, finished: true };
+}
+
+/** Clients this campaign has already settled — sent to, or left out for good — whom a resumed send passes over. */
+export async function settledForCampaign(tenantId: string, campaignId: string): Promise<Set<string>> {
+  const rows = await rawDb.notificationDelivery.findMany({ where: { tenantId, campaignId }, select: { customerProfileId: true } });
+  return new Set(rows.map((r) => r.customerProfileId));
 }
 
 /**

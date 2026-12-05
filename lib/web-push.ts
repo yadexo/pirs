@@ -76,7 +76,15 @@ export interface StoredSubscription {
 /** The send call, as an argument so tests don't need a push service. */
 export type Sender = (subscription: WebPushSubscription, payload: string) => Promise<SendResult>;
 
-const realSender: Sender = (subscription, payload) => webpush.sendNotification(subscription, payload, { TTL: 60 * 60 * 24 });
+/**
+ * How long one push service may take to answer. There was no limit, so one
+ * that never answered held a whole campaign (docs/security/review-2026-12.md,
+ * J-2); a timed-out device counts as failed, like any other error.
+ */
+export const PUSH_TIMEOUT_MS = 10_000;
+
+const realSender: Sender = (subscription, payload) =>
+  webpush.sendNotification(subscription, payload, { TTL: 60 * 60 * 24, timeout: PUSH_TIMEOUT_MS });
 
 /** HTTP statuses that mean "this device is gone", rather than "try again". */
 function isGone(err: unknown): boolean {

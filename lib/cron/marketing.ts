@@ -2,7 +2,7 @@ import "server-only";
 import { rawDb } from "@/lib/db";
 import { birthdayMinutes, formatWindowTime, isWithinWindow, localDayAndMonth, localYear, minutesOfDay, windowFrom } from "@/lib/marketing-window";
 import { logMarketingSkip, marketingWindowFor, sendMarketingTo, windowText } from "@/lib/marketing";
-import { sendCampaignNow } from "@/lib/campaign-send";
+import { CAMPAIGN_SEND_BUDGET_MS, SENDING_ABANDONED_MS, sendCampaignNow } from "@/lib/campaign-send";
 import { reportCaught } from "@/lib/observability";
 
 /**
@@ -23,6 +23,10 @@ import { reportCaught } from "@/lib/observability";
 export interface MarketingRunResult extends Record<string, number | string> {
   campaigns: number;
   campaignDevices: number;
+  /** Campaigns taken over from a run that stopped or was cut off. */
+  campaignsResumed: number;
+  /** Campaigns this run left SENDING for the next one: out of time, or the hours closed. */
+  campaignsUnfinished: number;
   birthdays: number;
   birthdayDevices: number;
   heldForQuietHours: number;
@@ -35,33 +39,71 @@ export interface MarketingRunResult extends Record<string, number | string> {
  */
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
-async function sendDueCampaigns(now: Date): Promise<{ campaigns: number; devices: number; held: number }> {
-  const due = await rawDb.notificationCampaign.findMany({
-    where: {
-      status: "SCHEDULED",
-      channel: "PUSH",
-      scheduledAt: { lte: now, gte: new Date(now.getTime() - LOOKBACK_MS) },
-    },
-    select: {
-      id: true,
-      tenantId: true,
-      name: true,
-      subject: true,
-      body: true,
-      marketing: true,
-      customerProfileId: true,
-      promotionId: true,
-      productId: true,
-      tenant: { select: { slug: true, name: true, branding: { select: { businessName: true } } } },
-    },
+const CAMPAIGN_FIELDS = { id: true, tenantId: true, marketing: true, customerProfileId: true } as const;
+
+async function sendDueCampaigns(now: Date): Promise<{ campaigns: number; devices: number; held: number; resumed: number; unfinished: number }> {
+  // One budget for the whole run, however many campaigns are due: the
+  // birthdays still have to fit after them.
+  const stopAt = Date.now() + CAMPAIGN_SEND_BUDGET_MS;
+
+  /**
+   * Campaigns a run started and did not finish: it ran out of time and said
+   * so (resumableAfter), or it was killed and its batches stopped stamping
+   * updatedAt. They used to stay SENDING for ever
+   * (docs/security/review-2026-12.md, J-1). Resumed first, oldest first.
+   */
+  const stuck = await rawDb.notificationCampaign.findMany({
+    where: { status: "SENDING", channel: "PUSH", updatedAt: { lt: new Date(now.getTime() - SENDING_ABANDONED_MS) } },
+    select: CAMPAIGN_FIELDS,
+    orderBy: { updatedAt: "asc" },
     take: 50,
   });
 
   let campaigns = 0;
   let devices = 0;
   let held = 0;
+  let resumed = 0;
+  let unfinished = 0;
+
+  for (const campaign of stuck) {
+    if (Date.now() >= stopAt) break;
+    if (campaign.marketing && !isWithinWindow(now, await marketingWindowFor(campaign.tenantId))) {
+      held += 1;
+      continue;
+    }
+    // Take it over. Only one run can, and never from a run still sending:
+    // its batches keep updatedAt fresh.
+    const claimed = await rawDb.notificationCampaign.updateMany({
+      where: { id: campaign.id, status: "SENDING", updatedAt: { lt: new Date(now.getTime() - SENDING_ABANDONED_MS) } },
+      data: { updatedAt: new Date() },
+    });
+    if (claimed.count === 0) continue;
+    resumed += 1;
+    try {
+      const result = await sendCampaignNow(campaign.id, now, stopAt);
+      devices += result.devices;
+      if (result.cancelled) continue;
+      if (result.finished) campaigns += 1;
+      else unfinished += 1;
+    } catch (err) {
+      // Left SENDING: it is resumed again once its claim goes stale.
+      await reportCaught(err, "cron:marketing:resume", { campaign: campaign.id, clinic: campaign.tenantId });
+    }
+  }
+
+  const due = await rawDb.notificationCampaign.findMany({
+    where: {
+      status: "SCHEDULED",
+      channel: "PUSH",
+      scheduledAt: { lte: now, gte: new Date(now.getTime() - LOOKBACK_MS) },
+    },
+    select: CAMPAIGN_FIELDS,
+    orderBy: { scheduledAt: "asc" },
+    take: 50,
+  });
 
   for (const campaign of due) {
+    if (Date.now() >= stopAt) break;
     // Marketing waits for the clinic's own sending window; a service
     // campaign does not.
     if (campaign.marketing && !isWithinWindow(now, await marketingWindowFor(campaign.tenantId))) {
@@ -87,18 +129,20 @@ async function sendDueCampaigns(now: Date): Promise<{ campaigns: number; devices
     try {
       // One sender for every path — it also drops the notification when the
       // offer it announces has been switched off or has ended.
-      const result = await sendCampaignNow(campaign.id, now);
-      if (result.cancelled) continue;
-      campaigns += 1;
+      const result = await sendCampaignNow(campaign.id, now, stopAt);
       devices += result.devices;
+      if (result.cancelled) continue;
+      if (result.finished) campaigns += 1;
+      else unfinished += 1;
     } catch (err) {
-      // Put it back so the next run tries again rather than losing it.
+      // Put it back so the next run tries again rather than losing it. Who
+      // was already sent it has a delivery row, so they are passed over.
       await rawDb.notificationCampaign.updateMany({ where: { id: campaign.id, status: "SENDING" }, data: { status: "SCHEDULED" } });
       await reportCaught(err, "cron:marketing:campaign", { campaign: campaign.id, clinic: campaign.tenantId });
     }
   }
 
-  return { campaigns, devices, held };
+  return { campaigns, devices, held, resumed, unfinished };
 }
 
 async function sendBirthdayGreetings(now: Date): Promise<{ greetings: number; devices: number; held: number }> {
@@ -235,6 +279,8 @@ export async function runMarketing(now: Date = new Date()): Promise<MarketingRun
   return {
     campaigns: campaigns.campaigns,
     campaignDevices: campaigns.devices,
+    campaignsResumed: campaigns.resumed,
+    campaignsUnfinished: campaigns.unfinished,
     birthdays: birthdays.greetings,
     birthdayDevices: birthdays.devices,
     heldForQuietHours: campaigns.held + birthdays.held,

@@ -1,6 +1,14 @@
 import "server-only";
 import { rawDb } from "@/lib/db";
-import { logMarketingSkip, marketingAudienceForSend, sendMarketingCampaign } from "@/lib/marketing";
+import {
+  logMarketingSkip,
+  marketingAudienceForSend,
+  marketingWindowFor,
+  sendMarketingCampaign,
+  settledForCampaign,
+  type CampaignSendResult,
+} from "@/lib/marketing";
+import { formatWindowTime, isWithinWindow } from "@/lib/marketing-window";
 
 /**
  * Sending one stored campaign, wherever it was created from.
@@ -16,6 +24,35 @@ export interface CampaignSendOutcome {
   clients: number;
   /** Set when the campaign was dropped instead of sent, with the reason. */
   cancelled: "offer-inactive" | "offer-ended" | null;
+  /**
+   * False when the run stopped before everyone was reached: out of time, or
+   * the sending hours closed. The campaign stays SENDING and the marketing
+   * cron resumes it.
+   */
+  finished: boolean;
+}
+
+/**
+ * How long one call spends sending before it stops and leaves the rest to
+ * the next marketing run. Under the 30 seconds the external scheduler waits
+ * for an answer and well inside the function time limit, so a send is not
+ * cut off partway (docs/security/review-2026-12.md, J-1, J-2).
+ */
+export const CAMPAIGN_SEND_BUDGET_MS = 25_000;
+
+/**
+ * A campaign SENDING this long without a batch finishing belongs to a run
+ * that is gone, so the marketing cron takes it over. Every batch stamps
+ * updatedAt, and a batch takes seconds.
+ */
+export const SENDING_ABANDONED_MS = 15 * 60 * 1000;
+
+/**
+ * The updatedAt that marks a SENDING campaign as nobody's, so the next
+ * marketing run resumes it at once instead of waiting out SENDING_ABANDONED_MS.
+ */
+export function resumableAfter(now: Date): Date {
+  return new Date(now.getTime() - SENDING_ABANDONED_MS - 1000);
 }
 
 /**
@@ -56,7 +93,11 @@ export function promotionStillWorthAnnouncing(
  * Sends a campaign that is already stored, and records what happened to it.
  * Returns the devices reached, or the reason it was cancelled instead.
  */
-export async function sendCampaignNow(campaignId: string, now: Date = new Date()): Promise<CampaignSendOutcome> {
+export async function sendCampaignNow(
+  campaignId: string,
+  now: Date = new Date(),
+  stopAt: number = Date.now() + CAMPAIGN_SEND_BUDGET_MS,
+): Promise<CampaignSendOutcome> {
   const campaign = await rawDb.notificationCampaign.findUniqueOrThrow({
     where: { id: campaignId },
     select: {
@@ -82,12 +123,27 @@ export async function sendCampaignNow(campaignId: string, now: Date = new Date()
         outcomeNote: worth.reason === "offer-ended" ? "Cancelled: the offer had ended by send time" : "Cancelled: the offer was not active at send time",
       },
     });
-    return { devices: 0, clients: 0, cancelled: worth.reason };
+    return { devices: 0, clients: 0, cancelled: worth.reason, finished: true };
+  }
+
+  // A resumed campaign can find the hours closed. It waits for them, still
+  // SENDING, rather than marking everyone left as skipped.
+  const window = await marketingWindowFor(campaign.tenantId);
+  if (!isWithinWindow(now, window)) {
+    await rawDb.notificationCampaign.updateMany({
+      where: { id: campaign.id, status: "SENDING" },
+      data: { outcomeNote: `Paused until ${formatWindowTime(window.startMinutes)} — outside your sending hours`, updatedAt: resumableAfter(now) },
+    });
+    return { devices: 0, clients: 0, cancelled: null, finished: false };
   }
 
   const clinicName = campaign.tenant.branding?.businessName ?? campaign.tenant.name;
 
-  const targets = await marketingAudienceForSend(campaign.tenantId, campaign.customerProfileId, campaign.id);
+  // Everyone this campaign has not yet settled: on a first run, the whole
+  // audience; on a resumed one, whoever the stopped run did not reach.
+  const settled = await settledForCampaign(campaign.tenantId, campaign.id);
+  const audience = await marketingAudienceForSend(campaign.tenantId, campaign.customerProfileId, campaign.id);
+  const targets = audience.filter((t) => !settled.has(t.customerProfileId));
   const result = await sendMarketingCampaign(campaign.tenantId, targets, {
     tenantId: campaign.tenantId,
     campaignId: campaign.id,
@@ -106,23 +162,53 @@ export async function sendCampaignNow(campaignId: string, now: Date = new Date()
       url: campaignPath(campaign.productId),
       icon: "/app-icon/192.png",
     },
-  });
+  }, { stopAt, onBatch: (batch) => addToCampaign(campaign.id, batch) });
 
+  if (!result.finished) {
+    // Out of time. Still SENDING, and marked as nobody's so the next
+    // marketing run picks it up straight away.
+    await rawDb.notificationCampaign.updateMany({ where: { id: campaign.id, status: "SENDING" }, data: { updatedAt: resumableAfter(now) } });
+    return { devices: result.devices, clients: result.clients, cancelled: null, finished: false };
+  }
+
+  // The counts were added batch by batch, across every run this took.
+  const totals = await rawDb.notificationCampaign.findUniqueOrThrow({
+    where: { id: campaign.id },
+    select: { skippedNoConsent: true, skippedDailyCap: true, skippedOutsideHours: true, skippedNoDevices: true },
+  });
   await rawDb.notificationCampaign.updateMany({
     where: { id: campaign.id },
     data: {
       status: "SENT",
       sentAt: now,
-      devicesReached: result.devices,
-      // Kept per reason, so the dashboard can say why rather than showing a
-      // bare zero.
-      skippedNoConsent: result.skipped["no-consent"],
-      skippedDailyCap: result.skipped["already-today"],
-      skippedOutsideHours: result.skipped["quiet-hours"],
-      skippedNoDevices: result.skipped["no-devices"],
-      outcomeNote: describeOutcome(result.skipped),
+      outcomeNote: describeOutcome({
+        "no-consent": totals.skippedNoConsent,
+        "already-today": totals.skippedDailyCap,
+        "quiet-hours": totals.skippedOutsideHours,
+        "no-devices": totals.skippedNoDevices,
+      }),
     },
   });
 
-  return { devices: result.devices, clients: result.clients, cancelled: null };
+  return { devices: result.devices, clients: result.clients, cancelled: null, finished: true };
+}
+
+/**
+ * One batch's counts, added to the campaign as soon as the batch is done, so
+ * a run that is cut off has still recorded what it sent. Kept per reason, so
+ * the dashboard can say why rather than showing a bare zero. Also stamps
+ * updatedAt: a campaign whose batches keep finishing is not abandoned.
+ */
+async function addToCampaign(campaignId: string, batch: CampaignSendResult): Promise<void> {
+  await rawDb.notificationCampaign.updateMany({
+    where: { id: campaignId },
+    data: {
+      devicesReached: { increment: batch.devices },
+      skippedNoConsent: { increment: batch.skipped["no-consent"] },
+      skippedDailyCap: { increment: batch.skipped["already-today"] },
+      // Clients left out for the hours are tried again, so not counted here.
+      skippedNoDevices: { increment: batch.skipped["no-devices"] },
+      updatedAt: new Date(),
+    },
+  });
 }
