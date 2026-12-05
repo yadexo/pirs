@@ -206,6 +206,22 @@ function periodDate(subscription: Stripe.Subscription, field: "current_period_st
  * if the two ever disagree, the webhook's version is the one that stands.
  */
 
+/**
+ * The subscription as Stripe has it right now, for the webhook: null only
+ * when Stripe has no such subscription. Unlike readSubscription it throws
+ * when Stripe can't be asked, so the webhook fails and Stripe retries rather
+ * than falling back to an event that may be out of date.
+ */
+export async function currentSubscription(stripeAccountId: string, subscriptionId: string): Promise<Stripe.Subscription | null> {
+  try {
+    return await stripe().subscriptions.retrieve(subscriptionId, { stripeAccount: stripeAccountId });
+  } catch (err) {
+    const { code, statusCode } = (err ?? {}) as { code?: string; statusCode?: number };
+    if (code === "resource_missing" || statusCode === 404) return null;
+    throw err;
+  }
+}
+
 /** The subscription as Stripe has it, or null when it is gone. */
 export async function readSubscription(stripeAccountId: string, subscriptionId: string): Promise<Stripe.Subscription | null> {
   return stripe()

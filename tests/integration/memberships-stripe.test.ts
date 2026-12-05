@@ -8,7 +8,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/client-auth", () => clientAuthMock);
 
 /** Stripe is faked at the module boundary; everything below it is the real code. */
-const billing = vi.hoisted(() => ({ customer: vi.fn(), price: vi.fn(), subscribe: vi.fn(), cancel: vi.fn() }));
+const billing = vi.hoisted(() => ({ customer: vi.fn(), price: vi.fn(), subscribe: vi.fn(), cancel: vi.fn(), current: vi.fn() }));
 vi.mock("@/lib/memberships-billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/memberships-billing")>();
   return {
@@ -17,6 +17,7 @@ vi.mock("@/lib/memberships-billing", async (importOriginal) => {
     ensureStripePrice: (...args: unknown[]) => billing.price(...args),
     createMembershipSubscription: (...args: unknown[]) => billing.subscribe(...args),
     cancelMembershipSubscription: (...args: unknown[]) => billing.cancel(...args),
+    currentSubscription: (...args: unknown[]) => billing.current(...args),
   };
 });
 
@@ -137,6 +138,8 @@ describe("joining a membership plan", () => {
     billing.customer.mockResolvedValue(`cus_${stamp}`);
     billing.price.mockResolvedValue(`price_${stamp}`);
     billing.cancel.mockResolvedValue(undefined);
+    // No subscription at Stripe to read: the webhook falls back to the event's own copy.
+    billing.current.mockResolvedValue(null);
     asClient();
     // Each test starts with no membership and an empty credit balance of its own.
     await rawDb.membershipBillingEvent.deleteMany({ where: { tenantId: clinic } });
@@ -386,5 +389,64 @@ describe("joining a membership plan", () => {
 
     await handleStripeEvent(event);
     expect((await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } })).status).toBe("PENDING");
+  });
+  // docs/security/review-2026-12.md, W-4: Stripe does not send events in order.
+  describe("events that arrive out of order", () => {
+    const subscriptionUpdated = (subId: string, status: string, suffix: string): Stripe.Event =>
+      ({
+        id: `evt_sub_${suffix}_${subId}`,
+        type: "customer.subscription.updated",
+        created: Math.floor(Date.now() / 1000) - 60,
+        account: ACCOUNT,
+        data: { object: { id: subId, object: "subscription", status } },
+      }) as unknown as Stripe.Event;
+
+    it("a past_due update delivered after the payment leaves the member active", async () => {
+      const { subId } = await join();
+      await handleStripeEvent(invoicePaid(subId, { amountPaid: 4_900 }));
+      expect((await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } })).status).toBe("ACTIVE");
+
+      // Sent before the payment went through, delivered after it. Stripe has the subscription active now.
+      billing.current.mockResolvedValue({ id: subId, object: "subscription", status: "active", cancel_at_period_end: false, pause_collection: null });
+      await handleStripeEvent(subscriptionUpdated(subId, "past_due", "late"));
+
+      expect(billing.current).toHaveBeenCalledWith(ACCOUNT, subId);
+      expect(await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } })).toMatchObject({ status: "ACTIVE", pastDueSince: null });
+    });
+
+    it("still applies a change Stripe has now, whatever the event says", async () => {
+      const { subId } = await join();
+      await handleStripeEvent(invoicePaid(subId, { amountPaid: 4_900 }));
+      billing.current.mockResolvedValue({ id: subId, object: "subscription", status: "past_due", cancel_at_period_end: false, pause_collection: null });
+      await handleStripeEvent(subscriptionUpdated(subId, "active", "stale-active"));
+      const membership = await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } });
+      expect(membership.status).toBe("PAST_DUE");
+      expect(membership.pastDueSince).not.toBeNull();
+    });
+
+    it("a payment failure for an invoice that has since been paid changes nothing", async () => {
+      const { subId } = await join();
+      const invoiceId = `in_retried_${subId}`;
+      await handleStripeEvent(invoicePaid(subId, { amountPaid: 4_900, id: invoiceId }));
+      await handleStripeEvent({
+        id: `evt_failed_late_${subId}`,
+        type: "invoice.payment_failed",
+        created: Math.floor(Date.now() / 1000) - 60,
+        account: ACCOUNT,
+        data: { object: { id: invoiceId, object: "invoice", subscription: subId, amount_due: 4_900 } },
+      } as unknown as Stripe.Event);
+
+      const membership = await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } });
+      expect(membership).toMatchObject({ status: "ACTIVE", failedAttempts: 0, pastDueSince: null });
+      expect(await rawDb.membershipBillingEvent.count({ where: { customerMembershipId: membership.id, type: "FAILED_PAYMENT" } })).toBe(0);
+    });
+
+    it("fails the event, for Stripe to retry, when Stripe can't be asked", async () => {
+      const { subId } = await join();
+      await handleStripeEvent(invoicePaid(subId, { amountPaid: 4_900 }));
+      billing.current.mockRejectedValue(Object.assign(new Error("Request timed out"), { type: "StripeConnectionError" }));
+      await expect(handleStripeEvent(subscriptionUpdated(subId, "past_due", "unreachable"))).rejects.toThrow(/timed out/);
+      expect((await rawDb.customerMembership.findFirstOrThrow({ where: { tenantId: clinic } })).status).toBe("ACTIVE");
+    });
   });
 });

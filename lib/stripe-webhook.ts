@@ -19,6 +19,7 @@ import { reportCaught } from "@/lib/observability";
 import { settleSucceededPayment } from "@/lib/payment-settlement";
 import { LOCKED_CLAIM, lockRow } from "@/lib/row-lock";
 import { recordStripeRefund } from "@/lib/refunds";
+import { currentSubscription } from "@/lib/memberships-billing";
 
 /**
  * What each Stripe event does to our records. Split out of the route so the
@@ -294,6 +295,19 @@ async function recordMembershipFailure(subscriptionId: string, invoice: Stripe.I
   });
   if (!membership) return;
 
+  // Events arrive in any order. A failure for an invoice that has since been
+  // paid — its retry went through, and invoice.paid got here first — is
+  // history, not news: it must not put a paid-up member back in arrears
+  // (docs/security/review-2026-12.md, W-4). The paid marker is the one
+  // activateMembershipPeriod writes.
+  if (invoice.id) {
+    const paid = await rawDb.membershipBillingEvent.findFirst({
+      where: { customerMembershipId: membership.id, type: "CHARGE", description: { contains: `invoice:${invoice.id}` } },
+      select: { id: true },
+    });
+    if (paid) return;
+  }
+
   const attempts = membership.failedAttempts + 1;
   await rawDb.customerMembership.update({
     where: { id: membership.id },
@@ -447,9 +461,20 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
     }
     case "customer.subscription.updated":
     case "customer.subscription.deleted": {
-      const sub = event.data.object as Stripe.Subscription;
-      const membership = await rawDb.customerMembership.findFirst({ where: { stripeSubscriptionId: sub.id } });
+      const sent = event.data.object as Stripe.Subscription;
+      const membership = await rawDb.customerMembership.findFirst({ where: { stripeSubscriptionId: sent.id } });
       if (!membership) return;
+
+      // Stripe does not send events in order. A `past_due` update delivered
+      // after invoice.paid had made the membership ACTIVE used to move a
+      // member who had paid back to PAST_DUE, and the grace clock then
+      // suspended them (docs/security/review-2026-12.md, W-4). So the state
+      // applied is the subscription as Stripe has it now, not as this event
+      // saw it: whichever event arrives last, the result is the same. The
+      // event's own copy is used only when Stripe no longer has the
+      // subscription, or there is no account to ask on.
+      const account = event.account ?? (await rawDb.tenant.findUnique({ where: { id: membership.tenantId }, select: { stripeAccountId: true } }))?.stripeAccountId;
+      const sub = (account ? await currentSubscription(account, sent.id) : null) ?? sent;
 
       // Stripe's own view of the subscription. "incomplete" is a first
       // invoice nobody has paid yet, which is exactly our PENDING — it must
