@@ -67,6 +67,9 @@ boxes refer to them by id.
       a test error appears in Sentry.
 - [ ] **O-2** Uptime monitor on `https://app.deza.ai/api/health` and
       `https://login.deza.ai/api/health`, 1-minute interval, alert to a phone.
+      Use a keyword check for `"status":"ok"`, not only the status code: a
+      missing setting answers 200 with `"status":"degraded"` and the groups
+      it is missing (`lib/config-check.ts`).
 - [ ] **O-3** Vercel → Settings → Billing: spend limit and alert set.
 - [ ] **O-4** Neon → Project → Settings: compute autoscaling max set, and the plan's
       PITR window confirmed (7 days on Launch; `docs/operations/backup-restore.md`).
@@ -307,7 +310,7 @@ than daily and fails the whole deployment with it.
 
 ### E.1 Monitor
 - Sentry via `SENTRY_DSN` (`docs/operations/sentry-setup.md`): no SDK, errors only, no PII.
-- Uptime on `/api/health` for `app.` and `login.`; it checks the database.
+- Uptime on `/api/health` for `app.` and `login.`; it checks the database, and names missing setting groups as `"status":"degraded"`.
 - Stripe webhook delivery log (S-11); Vercel → Cron run history (D-1).
 - `npm run prod:admins` weekly: lockouts, 2FA status, duplicate admin addresses.
 

@@ -1,7 +1,8 @@
 import { authUrlWarning } from "@/lib/auth-url-warning";
 import { emailConfigWarning } from "@/lib/email-config-warning";
 import { hostConfigWarning } from "@/lib/host-config-warning";
-import { buildErrorReport, reportError } from "@/lib/observability";
+import { buildErrorReport, reportCaught, reportError } from "@/lib/observability";
+import { missingSettings } from "@/lib/config-check";
 
 /** Called by Next.js for unhandled server errors. See lib/observability.ts. */
 export async function onRequestError(
@@ -28,4 +29,11 @@ export function register() {
   // emailed link opens there (lib/host-config-warning.ts).
   const hosts = hostConfigWarning();
   if (hosts) (hosts.level === "error" ? console.error : console.warn)(hosts.message);
+  // On production, every setting group that is missing is reported like a
+  // caught failure, so it reaches Sentry rather than waiting for the first
+  // client it fails (lib/config-check.ts). Reported, never thrown: one
+  // missing key must not take the site down.
+  for (const { group, names } of missingSettings()) {
+    void reportCaught(`Missing setting on production: ${names.join(", ")}`, `startup:config:${group}`, { group });
+  }
 }
