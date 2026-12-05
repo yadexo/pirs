@@ -148,11 +148,20 @@ boxes refer to them by id.
       (`prisma/schema.prisma:206`). Needs a job plus the decision in L-4.
 - [ ] **O-10** `vercel.json` pins `lhr1`; Neon is `eu-west-2`. Fine, but note it for
       any future region move: they must stay together.
-- [ ] **S-12** Security review D-1: `sharp`, `zod`, `prisma` upgrades (`npm audit`
-      still reports 8 high, none critical). On 5 December: 9 high, including
-      `next` (via postcss), `nanoid` and `qs`. CI runs the audit on every push
-      but doesn't fail on it yet (`.github/workflows/ci.yml`); make it blocking
-      once these are done.
+- [x] **S-12** Security review D-1: `sharp`, `zod`, `prisma` upgrades. Done
+      5 December: `sharp` 0.35.6 (`22faab0`), `zod` 4.6.7 (`1f67556`), and
+      `overrides` in `package.json` for what Prisma 6 and Next 15 pull in
+      (`effect`, `deepmerge-ts`, Next's `postcss`), plus `nanoid` 5.1.16.
+      `npm audit --omit=dev --audit-level=high` reports 0, and the CI step
+      now fails the build on any high or critical (`.github/workflows/ci.yml`).
+- [ ] **S-15** Planned upgrades, not security fixes: Prisma 7 (driver adapter
+      `@prisma/adapter-pg` in `lib/db.ts` and the `prisma/*.ts` scripts,
+      `prisma.config.ts`, and env loading in `scripts/prod.ps1`,
+      `scripts/staging.ps1` and CI) and Next 16 (ESLint 9 with a flat config,
+      Turbopack or `--webpack` for the hook in `next.config.mjs`, `middleware.ts`
+      → `proxy.ts`). Each is its own piece of work. When one lands, remove its
+      entries from `overrides` in `package.json` (`effect`, `deepmerge-ts` for
+      Prisma; `next` → `postcss` for Next) and check that `npm audit` stays clean.
 - [ ] **S-13** Sign-in runs on `next-auth` `5.0.0-beta.32` (review-2026-12 E-2). A
       beta gets no security backports. Turn on GitHub's Dependabot alerts
       (repo Settings → Code security) so an advisory for it reaches you, and
