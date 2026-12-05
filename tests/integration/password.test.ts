@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { rawDb } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { deleteTenantCompletely } from "@/lib/tenant-deletion";
+import { appUrl } from "@/lib/app-url";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": `10.0.${Math.floor(Math.random() * 250)}.1` }) }));
 const sent = vi.hoisted(() => ({ calls: [] as { to: string; body: string }[] }));
@@ -161,7 +162,8 @@ describe("password tokens and sessions", () => {
         sent.calls.length = 0;
 
         await ask(staffEmail);
-        expect(sent.calls[0]!.body).toContain(`${process.env.APP_URL}/set-password?token=`);
+        // appUrl(), not APP_URL: CI sets no APP_URL, and the link then uses appUrl()'s default.
+        expect(sent.calls[0]!.body).toContain(`${appUrl()}/set-password?token=`);
         expect(sent.calls[0]!.body).not.toContain("login.example.test");
       } finally {
         if (original === undefined) delete process.env.CLIENT_APP_URL;

@@ -69,6 +69,14 @@ async function redirectOf(run: () => Promise<unknown>): Promise<string | null> {
   return null;
 }
 
+/** Puts variables back as they were. Assigning undefined to process.env stores the string "undefined". */
+function restoreEnv(saved: Record<string, string | undefined>) {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 describe("staff and admin email links", () => {
   const stamp = Date.now();
   const saved = { VERCEL_ENV: process.env.VERCEL_ENV, APP_URL: process.env.APP_URL };
@@ -99,8 +107,7 @@ describe("staff and admin email links", () => {
       process.env.APP_URL = "https://clinic.pirs.io";
     });
     afterEach(() => {
-      process.env.VERCEL_ENV = saved.VERCEL_ENV;
-      process.env.APP_URL = saved.APP_URL;
+      restoreEnv(saved);
     });
 
     it("a new clinic owner's welcome opens on the clinic portal", async () => {
@@ -179,8 +186,7 @@ describe("staff and admin email links", () => {
       process.env.APP_URL = "https://staging.example.test";
     });
     afterEach(() => {
-      process.env.VERCEL_ENV = saved.VERCEL_ENV;
-      process.env.APP_URL = saved.APP_URL;
+      restoreEnv(saved);
     });
 
     it("links use APP_URL, the one host staging has", async () => {
