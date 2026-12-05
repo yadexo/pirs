@@ -149,7 +149,7 @@ export const formBool = (fd: FormData, key: string) => fd.get(key) === "on" || f
 
 /** "49.50" → 4950. Accepts a comma decimal separator too ("49,50"). */
 export const moneyToCents = z
-  .string({ required_error: "Enter a price" })
+  .string({ error: "Enter a price" })
   .transform((v) => v.replace(",", ".").trim())
   .refine((v) => /^\d+(\.\d{1,2})?$/.test(v), "Enter an amount like 49 or 49.50")
   .transform((v) => Math.round(Number(v) * 100));

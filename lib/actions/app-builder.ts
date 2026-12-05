@@ -60,7 +60,7 @@ const int = (label: string, min: number, max = 1_000_000) =>
   z.preprocess(
     toNumber,
     z
-      .number({ required_error: `Enter ${label}`, invalid_type_error: `Enter ${label}` })
+      .number({ error: `Enter ${label}` })
       .int("Use a whole number")
       .min(min, `Must be at least ${min}`)
       .max(max, `Must be at most ${max}`),
@@ -73,13 +73,13 @@ const money = (label: string) =>
   z.preprocess(
     (v) => (v === undefined || v === "" ? undefined : String(v).replace(",", ".").trim()),
     z
-      .string({ required_error: `Enter ${label}` })
+      .string({ error: `Enter ${label}` })
       .regex(/^\d{1,7}(\.\d{1,2})?$/, "Enter an amount like 49 or 49.50")
       .transform((s) => Math.round(Number(s) * 100)),
   );
 
 const name = (label = "a name") =>
-  z.string({ required_error: `Enter ${label}` }).min(1, `Enter ${label}`).max(120, "Keep it under 120 characters");
+  z.string({ error: `Enter ${label}` }).min(1, `Enter ${label}`).max(120, "Keep it under 120 characters");
 
 const longText = z.string().max(5000, "Keep it under 5000 characters").optional();
 
@@ -634,10 +634,10 @@ const promotionSchema = z
     endAtLocal: z.string().trim().max(40).optional(),
     /** Ticked by default when creating: the offer starts the moment it saves. */
     startNow: z.boolean().default(false),
-    discountType: z.enum(["PERCENT", "FIXED_AMOUNT"], { errorMap: () => ({ message: "Choose a discount type" }) }),
+    discountType: z.enum(["PERCENT", "FIXED_AMOUNT"], { error: "Choose a discount type" }),
     discountValue: z.preprocess(
       toNumber,
-      z.number({ invalid_type_error: "Enter a discount", required_error: "Enter a discount" }).positive("Enter a discount"),
+      z.number({ error: "Enter a discount" }).positive("Enter a discount"),
     ),
     code: z
       .string()
@@ -1083,7 +1083,7 @@ const rewardSchema = z
     description: longText,
     pointsCost: int("a points cost", 1, 10_000_000),
     rewardType: z.enum(["DISCOUNT_PERCENT", "DISCOUNT_AMOUNT", "FREE_SERVICE", "FREE_PRODUCT"], {
-      errorMap: () => ({ message: "Choose a reward type" }),
+      error: "Choose a reward type",
     }),
     discountPercent: optionalInt("a percentage", 1, 100),
     discountAmountCents: money("an amount").optional(),

@@ -37,7 +37,7 @@ const wholeNumber = (label: string, min: number, max: number) =>
   z.preprocess(
     toNumber,
     z
-      .number({ required_error: `Enter ${label}`, invalid_type_error: `Enter ${label}` })
+      .number({ error: `Enter ${label}` })
       .int("Use a whole number")
       .min(min, `Must be at least ${min}`)
       .max(max, `Must be at most ${max}`),
@@ -48,7 +48,7 @@ const moneyCents = (label: string) =>
   z.preprocess(
     (v) => (v === undefined || v === "" ? undefined : String(v).replace(",", ".").trim()),
     z
-      .string({ required_error: `Enter ${label}` })
+      .string({ error: `Enter ${label}` })
       .regex(/^d{1,7}(.d{1,2})?$/, "Enter an amount like 25 or 25.50")
       .transform((n) => Math.round(Number(n) * 100)),
   );
@@ -74,7 +74,7 @@ const generalSchema = z.object({
   vatRatePercent: z.preprocess(
     toNumber,
     z
-      .number({ invalid_type_error: "Enter a percentage" })
+      .number({ error: "Enter a percentage" })
       .min(0, "Can't be negative")
       .max(100, "Must be 100 or less")
       .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-9, "Use at most two decimals"),
@@ -162,7 +162,7 @@ const CURRENCIES = new Set<string>(SUPPORTED_CURRENCIES);
 const TIME_ZONES = new Set(Intl.supportedValuesOf("timeZone"));
 
 const brandingSchema = z.object({
-  businessName: z.string({ required_error: "Enter the clinic's name" }).min(1, "Enter the clinic's name").max(120),
+  businessName: z.string({ error: "Enter the clinic's name" }).min(1, "Enter the clinic's name").max(120),
   logoUrl: imageUrl.optional(),
   appIconUrl: imageUrl.optional(),
   coverImageUrl: imageUrl.optional(),
@@ -292,9 +292,9 @@ async function sendInvite(merchantId: string, userId: string, email: string, fir
 }
 
 const inviteSchema = z.object({
-  firstName: z.string({ required_error: "Enter a first name" }).min(1, "Enter a first name").max(80),
-  lastName: z.string({ required_error: "Enter a last name" }).min(1, "Enter a last name").max(80),
-  email: z.string({ required_error: "Enter an email" }).trim().toLowerCase().email("Enter a valid email").max(254),
+  firstName: z.string({ error: "Enter a first name" }).min(1, "Enter a first name").max(80),
+  lastName: z.string({ error: "Enter a last name" }).min(1, "Enter a last name").max(80),
+  email: z.string({ error: "Enter an email" }).trim().toLowerCase().email("Enter a valid email").max(254),
   title: optionalText(80),
   roleId: z.string().optional(),
 }).strict();
@@ -454,7 +454,7 @@ export async function setStaffActiveAction(merchantId: string, staffProfileId: s
 }
 
 const roleSchema = z.object({
-  name: z.string({ required_error: "Enter a role name" }).min(1, "Enter a role name").max(60),
+  name: z.string({ error: "Enter a role name" }).min(1, "Enter a role name").max(60),
   permissions: z.array(z.string().refine(isPermissionKey, "Unknown permission")),
 }).strict();
 
@@ -533,7 +533,7 @@ function parseOpeningHours(fd: FormData): OpeningHours {
 }
 
 const locationSchema = z.object({
-  name: z.string({ required_error: "Enter a name" }).min(1, "Enter a name").max(120),
+  name: z.string({ error: "Enter a name" }).min(1, "Enter a name").max(120),
   addressLine1: optionalText(120),
   addressLine2: optionalText(120),
   city: optionalText(80),
@@ -619,7 +619,7 @@ const loyaltySchema = z.object({
   active: z.boolean(),
   pointsPerUnit: z.preprocess(
     toNumber,
-    z.number({ invalid_type_error: "Enter a number" }).min(0, "Can't be negative").max(1000, "Must be at most 1000"),
+    z.number({ error: "Enter a number" }).min(0, "Can't be negative").max(1000, "Must be at most 1000"),
   ),
   pointsPerVisit: wholeNumber("points per visit", 0, 100_000),
   referralPoints: wholeNumber("referral points", 0, 100_000),
