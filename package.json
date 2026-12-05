@@ -78,7 +78,7 @@
     "react-dom": "19.0.0",
     "react-hook-form": "7.54.2",
     "recharts": "2.15.0",
-    "sharp": "0.34.5",
+    "sharp": "0.35.6",
     "sonner": "1.7.4",
     "stripe": "17.5.0",
     "tailwind-merge": "2.6.0",
@@ -115,7 +115,7 @@
     "esbuild@0.23.1": true,
     "esbuild@0.21.5": true,
     "prisma@6.19.3": true,
-    "sharp@0.34.5": true,
+    "sharp@0.35.6": true,
     "unrs-resolver@1.12.2": true
   }
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
 import { UploadError } from "@/lib/upload-error";
 import { iconCanvas } from "@/lib/app-icon";
 import { outputSize, specFor, type ImageSpec } from "@/lib/image-spec";
@@ -46,7 +46,7 @@ export interface ProcessOptions {
 }
 
 /** The dimensions the image will have once its EXIF orientation is applied. */
-function uprightSize(meta: sharp.Metadata): { width: number; height: number } {
+function uprightSize(meta: Metadata): { width: number; height: number } {
   const width = meta.width ?? 0;
   const height = meta.height ?? 0;
   // Orientations 5–8 are the quarter turns; everything else keeps its axes.
@@ -76,7 +76,7 @@ function asImageError(err: unknown): UploadError {
 export async function processImage(buffer: Buffer, options: ProcessOptions = {}): Promise<ProcessedImage> {
   const spec = specFor(options.purpose);
 
-  let meta: sharp.Metadata;
+  let meta: Metadata;
   try {
     meta = await sharp(buffer, READ_OPTIONS).metadata();
   } catch (err) {
